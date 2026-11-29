@@ -224,7 +224,7 @@ class PreviewBackend extends http.BaseClient {
       'destination_office_id': 'office-isb',
       'owner_snapshot': {'display_name': row['owner_name']},
       'route_snapshot': {'code': 'KHI-ISB'},
-      'notes': 'Synthetic preview record.',
+      'notes': '',
       'overlap_confirmed': false,
       'overlap_reason': null,
       'earnings_recognized': row['state'] != 'DRAFT',

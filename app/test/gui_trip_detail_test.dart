@@ -68,7 +68,7 @@ void main() {
       testWidgets('detail keeps money separate and lazy tabs $width/$scale', (
         tester,
       ) async {
-        tester.view.physicalSize = Size(width, 1000);
+        tester.view.physicalSize = Size(width, 640);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
@@ -102,20 +102,21 @@ void main() {
         expect(repo.histories, 0);
         // Redesign §5.4: the consignment money block is the ledger strip —
         // fare -> −commission -> =net, each amount shown once.
-        // Density pass: tab content scrolls in its own ListView below the
-        // always-visible tab bar (no page-level CustomScrollView anymore).
-        await tester.scrollUntilVisible(
-          find.byType(LedgerStrip),
-          250,
-          scrollable: find
-              .descendant(
-                of: find.byType(ListView),
-                matching: find.byType(Scrollable),
-              )
-              .first,
-          maxScrolls: 60,
+        final page = find.byKey(const ValueKey('trip-detail-scroll'));
+        final summary = find.byKey(
+          const ValueKey('trip-total-customer_charge'),
         );
+        final tabsFinder = find.byKey(const ValueKey('detail-tabs'));
+        final summaryY = tester.getTopLeft(summary).dy;
+        final tabsY = tester.getTopLeft(tabsFinder).dy;
+        await tester.ensureVisible(find.byType(LedgerStrip).first);
         await tester.pumpAndSettle();
+        expect(tester.getTopLeft(summary).dy, lessThan(summaryY));
+        expect(
+          tester.getTopLeft(tabsFinder).dy - tabsY,
+          closeTo(tester.getTopLeft(summary).dy - summaryY, 1),
+        );
+        expect(find.ancestor(of: summary, matching: page), findsOneWidget);
         final strip = tester.widget<LedgerStrip>(
           find.byType(LedgerStrip).first,
         );
@@ -142,35 +143,16 @@ void main() {
         );
 
         expect(find.text('Dispatch'), findsNothing);
-        // The tab bar is always visible (density pass) — no scrolling to
-        // reach it, at any width or text scale.
-        expect(
-          tester.getRect(find.byKey(const ValueKey('detail-tab-0'))).top,
-          lessThan(1000),
-        );
         // Horizontal tab strip remains reachable at narrow width and200% scale.
         await tester.ensureVisible(find.byKey(const ValueKey('detail-tab-2')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('detail-tab-2')));
         await tester.pumpAndSettle();
-        // QA text fixes 2026-10-20: expenses tab shows a short empty state,
-        // not the long disclaimer.
-        expect(
-          find.byWidgetPredicate(
-            (w) =>
-                w is BilingualText &&
-                w.text.key == L10n.noTripExpensesRecorded.key,
-          ),
-          findsOneWidget,
-        );
+        final expensesAction = find.text(L10n.expensesAndReimbursements.en);
         expect(expensesOpened, 0);
-        final notice = tester.getRect(
-          find.byWidgetPredicate(
-            (w) =>
-                w is BilingualText &&
-                w.text.key == L10n.noTripExpensesRecorded.key,
-          ),
-        );
+        final notice = tester.getRect(expensesAction);
+        await tester.tap(expensesAction);
+        expect(expensesOpened, 1);
         final tabs = tester.getRect(find.byKey(const ValueKey('detail-tabs')));
         expect(
           notice.top,
@@ -179,7 +161,7 @@ void main() {
         );
         expect(
           notice.top,
-          lessThan(1000),
+          lessThan(640),
           reason: 'Selecting a tab reveals its content, not only its offscreen element',
         );
 

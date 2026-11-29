@@ -473,10 +473,8 @@ class TripStatusBadge extends StatelessWidget {
   }
 }
 
-/// The detail tab bar (density pass): the same glass pill row the pinned
-/// sliver header used to render, but a plain widget — the detail layout
-/// keeps it permanently visible above the scrolling tab content instead
-/// of pinning it inside a page scroll view.
+/// Trip sections share the page's vertical scroll. Their tab labels can
+/// also scroll horizontally on narrow screens.
 class KarvaanTabBar extends StatelessWidget {
   const KarvaanTabBar({
     super.key,

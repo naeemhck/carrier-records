@@ -135,9 +135,7 @@ class _DashedLinePainter extends CustomPainter {
       oldDelegate.stops != stops;
 }
 
-/// A dashboard section card: quiet label, one headline tabular figure, then
-/// an optional supporting fact and period. Tapping drills into the records
-/// behind the figure. The chevron indicates whether the breakdown is open.
+/// A labeled headline figure with an optional record drill-down.
 class KpiCard extends StatelessWidget {
   const KpiCard({
     super.key,
@@ -146,8 +144,6 @@ class KpiCard extends StatelessWidget {
     this.icon,
     this.featured = false,
     this.accent = KarvaanDesign.primary,
-    this.detail,
-    this.period,
     this.onTap,
     this.selected = false,
   });
@@ -157,9 +153,6 @@ class KpiCard extends StatelessWidget {
   final bool featured;
   final Color accent;
 
-  /// One supporting fact under the figure, in the card's emphasis weight.
-  final Widget? detail;
-  final String? period;
   final VoidCallback? onTap;
 
   /// Marks the card whose records are open in the drill-down beneath it.
@@ -169,7 +162,6 @@ class KpiCard extends StatelessWidget {
     final type = KarvaanTypography.textTheme;
     final ink = featured ? Colors.white : KarvaanDesign.headingInk;
     final muted = featured ? const Color(0xFFDBEAFE) : KarvaanDesign.secondary;
-    final quiet = type.bodySmall?.copyWith(color: muted);
     final compact = icon != null && MediaQuery.sizeOf(context).width < 600;
     final title = BilingualText(
       label,
@@ -269,24 +261,6 @@ class KpiCard extends StatelessWidget {
                         fontSize: featured ? 32 : null,
                       ),
                     ),
-                    if (detail != null) ...[
-                      const SizedBox(height: 4),
-                      DefaultTextStyle.merge(
-                        style: type.bodySmall?.copyWith(
-                          color: muted,
-                          fontWeight: FontWeight.w500,
-                        ),
-                        child: detail!,
-                      ),
-                    ],
-                    if (period != null) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        period!,
-                        textDirection: TextDirection.ltr,
-                        style: quiet,
-                      ),
-                    ],
                   ],
                 ),
               ),

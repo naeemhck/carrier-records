@@ -174,6 +174,40 @@ void main() {
     await tapKpi('Reports');
     expect(englishTextContaining('Report period'), findsOneWidget);
   });
+  testWidgets(
+    'Wide dashboard scrolls the summary cards and record footer together',
+    (t) async {
+      t.view.physicalSize = const Size(1280, 640);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(
+        MaterialApp(
+          home: ReportWorkspace(
+            reports: ReportsFake(),
+            trips: KpiFakeTrips(),
+            masters: FakeMasters(),
+            offices: const [],
+            dashboard: true,
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      final card = find.byType(KpiCard).first;
+      final before = t.getTopLeft(card).dy;
+      final footer = englishTextContaining('Generated at').first;
+      final footerBefore = t.getTopLeft(footer).dy;
+      await t.drag(
+        find.byKey(const ValueKey('dashboard-scroll')),
+        const Offset(0, -550),
+      );
+      await t.pumpAndSettle();
+      final distance = footerBefore - t.getTopLeft(footer).dy;
+      expect(distance, greaterThan(0));
+      expect(before - t.getTopLeft(card).dy, closeTo(distance, 1));
+      expect(t.takeException(), isNull);
+    },
+  );
+
   testWidgets('Phone KPI tap brings the records into the viewport', (t) async {
     t.view.physicalSize = const Size(390, 700);
     t.view.devicePixelRatio = 1;

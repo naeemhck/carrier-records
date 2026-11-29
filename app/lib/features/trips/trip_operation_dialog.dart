@@ -394,7 +394,13 @@ class _TripOperationDialogState extends State<TripOperationDialog> {
 }
 
 class TripHistory extends StatefulWidget {
-  const TripHistory({super.key, required this.repository, required this.id});
+  const TripHistory({
+    super.key,
+    required this.repository,
+    required this.id,
+    this.embedded = false,
+  });
+  final bool embedded;
   final TripRepository repository;
   final String id;
   @override
@@ -497,12 +503,8 @@ class _TripHistoryState extends State<TripHistory> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      toolbarHeight: 88 * MediaQuery.textScalerOf(context).scale(1),
-      title: const BilingualText(L10n.history),
-    ),
-    body: FutureBuilder<List<Map<String, dynamic>>>(
+  Widget build(BuildContext context) {
+    final content = FutureBuilder<List<Map<String, dynamic>>>(
       future: rows,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
@@ -512,8 +514,8 @@ class _TripHistoryState extends State<TripHistory> {
           return const Center(child: CircularProgressIndicator());
         }
         final history = snapshot.data!;
-        return ListView(
-          padding: const EdgeInsets.all(16),
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (history.isEmpty)
               const BilingualText(L10n.noRecordedHistoryInThisScope),
@@ -546,26 +548,34 @@ class _TripHistoryState extends State<TripHistory> {
                     ),
                 ],
               ),
-            // Wrap: bilingual buttons overflow a fixed Row at 200%.
-            Wrap(
-              spacing: 12,
-              runSpacing: 8,
-              children: [
-                TextButton(
-                  onPressed: offset == 0 ? null : () => reload(offset - 50),
-                  child: const BilingualCaption(L10n.previous),
-                ),
-                TextButton(
-                  onPressed: history.length < 50
-                      ? null
-                      : () => reload(offset + 50),
-                  child: const BilingualCaption(L10n.next),
-                ),
-              ],
-            ),
+            if (offset > 0 || history.length >= 50)
+              Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  TextButton(
+                    onPressed: offset == 0 ? null : () => reload(offset - 50),
+                    child: const BilingualCaption(L10n.previous),
+                  ),
+                  TextButton(
+                    onPressed: history.length < 50
+                        ? null
+                        : () => reload(offset + 50),
+                    child: const BilingualCaption(L10n.next),
+                  ),
+                ],
+              ),
           ],
         );
       },
-    ),
-  );
+    );
+    if (widget.embedded) return content;
+    return Scaffold(
+      appBar: AppBar(title: const BilingualText(L10n.history)),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: content,
+      ),
+    );
+  }
 }

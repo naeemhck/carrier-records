@@ -2541,7 +2541,18 @@ class _TripDetailState extends State<TripDetail> {
     return finance.trip(RecordId(widget.id));
   }
 
-  void selectTab(int value) => setState(() => tab = value);
+  final _tabStrip = GlobalKey();
+  late bool _showInitialTab = widget.initialTab != 0;
+
+  void revealTabs() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    final anchor = _tabStrip.currentContext;
+    if (anchor != null) Scrollable.ensureVisible(anchor);
+  });
+
+  void selectTab(int value) {
+    setState(() => tab = value);
+    revealTabs();
+  }
 
   late Future<Map<String, dynamic>> data;
   @override
@@ -2767,13 +2778,6 @@ class _TripDetailState extends State<TripDetail> {
           return Bilingual.data('${stop['position']}. ${stop['address']}');
         }
 
-        // Density pass: the hero no longer pushes the tabs off-screen.
-        // GUI handoff group 2: in the side panel (embedded) the header
-        // is compact by construction — two-up totals, two-column facts,
-        // no hero-size figures — and does NOT scroll: the tab bar sits
-        // immediately below it and the tab content is the panel's one
-        // scroll area. The full page keeps the capped, internally
-        // scrolling hero region from the density pass.
         final heroCard = Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -2833,10 +2837,6 @@ class _TripDetailState extends State<TripDetail> {
                           : Bilingual.data(r['driver_name'].toString()),
                     ),
                     (
-                      L10n.vehicle,
-                      Bilingual.data((r['registration'] ?? '').toString()),
-                    ),
-                    (
                       L10n.routeLabel,
                       (r['route_snapshot'] as Map)['code'] == null
                           ? ownedMessage(TripStrings.none)
@@ -2857,15 +2857,6 @@ class _TripDetailState extends State<TripDetail> {
                     ),
                   ],
                 ),
-                if (r['state'] == 'DRAFT')
-                  const BilingualText(
-                    L10n.draftQuotesArePotentialFareNoEarningsOrPayment,
-                  ),
-                if (r['earnings_recognized'] == true)
-                  const BilingualText(
-                    L10n.dispatchPostsDebtShareBrokerageShort,
-                  ),
-                const BilingualText(L10n.arrivalSettlementIndependentShort),
                 ExpandableNote((r['notes'] ?? '').toString()),
                 if (r['overlap_confirmed'] == true)
                   BilingualText(
@@ -2972,6 +2963,7 @@ class _TripDetailState extends State<TripDetail> {
           ),
         );
         final tabBar = KarvaanTabBar(
+          key: _tabStrip,
           labels: const [
             L10n.consignmentsStep,
             L10n.moneyNavigation,
@@ -2985,7 +2977,7 @@ class _TripDetailState extends State<TripDetail> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (tab == 0) ...[
-              const BilingualText(L10n.pickupDropStops),
+              if (stops.isNotEmpty) const BilingualText(L10n.pickupDropStops),
               for (final s in stops)
                 BilingualText(
                   L10n.stopRecordIdentity.withValues([
@@ -3075,7 +3067,8 @@ class _TripDetailState extends State<TripDetail> {
                             stopLabel(c['drop_stop_id']),
                           ]),
                         ),
-                        Text((c['notes']).toString()),
+                        if ((c['notes'] ?? '').toString().trim().isNotEmpty)
+                          Text(c['notes'].toString()),
                         for (final a in c['cars'] as List)
                           BilingualText(
                             L10n.pickupDrop68b36c.withValues([
@@ -3095,7 +3088,6 @@ class _TripDetailState extends State<TripDetail> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const BilingualText(L10n.moneySummaryHint),
                     // Ledger strip on top (plan §5.4); the open
                     // outstanding stays a separate green callout.
                     LedgerStrip(
@@ -3134,39 +3126,30 @@ class _TripDetailState extends State<TripDetail> {
                 ),
               ),
             if (tab == 2)
-              KarvaanSection(
-                title: L10n.expensesTab,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const BilingualText(L10n.noTripExpensesRecorded),
-                    const BilingualText(L10n.openOfficeExpenseListHint),
-                    if (widget.onExpenses != null)
-                      OutlinedButton(
-                        onPressed: widget.onExpenses,
-                        child: const BilingualCaption(
-                          L10n.expensesAndReimbursements,
-                        ),
-                      ),
-                  ],
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: widget.onExpenses,
+                  icon: const Icon(Icons.receipt_long_outlined),
+                  label: const BilingualCaption(L10n.expensesAndReimbursements),
                 ),
               ),
             if (tab == 3)
-              SizedBox(
-                height: 600 * MediaQuery.textScalerOf(context).scale(1),
-                child: TripHistory(
-                  repository: widget.repository,
-                  id: widget.id,
-                ),
+              TripHistory(
+                repository: widget.repository,
+                id: widget.id,
+                embedded: true,
               ),
           ],
         );
-        // Wide desktop panel (handoff group 2): ONE scroll area —
-        // the compact header, the tab bar and the tab content flow
-        // in a single ListView; no nested capped scroll region.
-        if (widget.embedded && MediaQuery.sizeOf(context).width >= 1100) {
-          return ListView(
-            padding: EdgeInsets.zero,
+        if (_showInitialTab) {
+          _showInitialTab = false;
+          revealTabs();
+        }
+        return SingleChildScrollView(
+          key: const ValueKey('trip-detail-scroll'),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
@@ -3174,32 +3157,6 @@ class _TripDetailState extends State<TripDetail> {
               ),
               tabBar,
               Padding(padding: const EdgeInsets.all(16), child: tabContent),
-            ],
-          );
-        }
-        return LayoutBuilder(
-          builder: (context, constraints) => Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: constraints.maxHeight * 0.55,
-                ),
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                  child: heroCard,
-                ),
-              ),
-              tabBar,
-              Expanded(
-                child: ListView(
-                  // Fresh scroll position per tab, matching the old
-                  // jump-to-tabs behaviour when switching.
-                  key: ValueKey('detail-content-$tab'),
-                  padding: const EdgeInsets.all(16),
-                  children: [tabContent],
-                ),
-              ),
             ],
           ),
         );

@@ -383,241 +383,186 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
     }
   }
 
-  /// KPI-first dashboard (density pass): the four headline cards first
-  /// (title + actions are in the shell header now), then movements and
-  /// attention in an internally scrolling region — the page itself fits
-  /// the desktop viewport.
-  Widget dashboardBody() => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // The old toolbar row (Reports button) is gone — the action
-        // lives in the shell header now. A supplied backup status keeps
-        // a slim strip above the cards rather than a full row.
-        if (widget.backupStatus != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: widget.backupStatus!,
-          ),
-        Expanded(
-          child: FutureBuilder<List<dynamic>>(
-            future: kpis,
-            builder: (_, s) {
-              if (s.connectionState != ConnectionState.done) {
-                return const LinearProgressIndicator();
-              }
-              if (s.hasError || !s.hasData) {
-                return const BilingualText(
-                  L10n.reportUnavailableCheckDatesTripSelectionAndCurrentOffice,
-                );
-              }
-              final data = s.data![0] as Map<String, dynamic>;
-              final totals = Map<String, dynamic>.from(data['totals'] as Map);
-              final dispatched = (s.data![1] as TripPage).rows;
-              final drafts = (s.data![2] as TripPage).rows;
-              final arrived = (s.data![3] as TripPage).rows;
-              final now = DateTime.now();
-              final today =
-                  '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-              final period = '${from.text.trim()} — ${to.text.trim()}';
-              final recent = [...dispatched, ...arrived]
-                ..removeWhere(
-                  (r) =>
-                      movementDate(r).isEmpty ||
-                      movementDate(r).compareTo(today) > 0,
-                )
-                ..sort((a, b) => movementDate(b).compareTo(movementDate(a)));
-              final hasToday =
-                  recent.isNotEmpty && movementDate(recent.first) == today;
-              final movements =
-                  (hasToday
-                          ? recent.where((r) => movementDate(r) == today)
-                          : recent)
-                      .take(6);
-              final attention = attentionRows(totals, drafts);
-              final caption = Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: KarvaanDesign.secondary);
-              final head = <Widget>[
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 4,
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Wrap(
-                      spacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        const Icon(
-                          Icons.calendar_month_outlined,
-                          size: 17,
-                          color: KarvaanDesign.secondary,
-                        ),
-                        BilingualText(L10n.reportPeriod, style: caption),
-                        Text(
-                          period,
-                          style: Theme.of(context).textTheme.labelLarge,
-                        ),
-                      ],
-                    ),
-                    BilingualOwnedText(data['scope'] as String, style: caption),
-                  ],
+  /// One page scrolls from the summary cards through the last movement.
+  Widget dashboardBody() => FutureBuilder<List<dynamic>>(
+    future: kpis,
+    builder: (_, s) {
+      if (s.connectionState != ConnectionState.done) {
+        return const Align(
+          alignment: Alignment.topCenter,
+          child: LinearProgressIndicator(),
+        );
+      }
+      if (s.hasError || !s.hasData) {
+        return const BilingualText(
+          L10n.reportUnavailableCheckDatesTripSelectionAndCurrentOffice,
+        );
+      }
+      final data = s.data![0] as Map<String, dynamic>;
+      final totals = Map<String, dynamic>.from(data['totals'] as Map);
+      final dispatched = (s.data![1] as TripPage).rows;
+      final drafts = (s.data![2] as TripPage).rows;
+      final arrived = (s.data![3] as TripPage).rows;
+      final now = DateTime.now();
+      final today =
+          '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+      final period = '${from.text.trim()} — ${to.text.trim()}';
+      final recent = [...dispatched, ...arrived]
+        ..removeWhere(
+          (r) =>
+              movementDate(r).isEmpty || movementDate(r).compareTo(today) > 0,
+        )
+        ..sort((a, b) => movementDate(b).compareTo(movementDate(a)));
+      final hasToday = recent.isNotEmpty && movementDate(recent.first) == today;
+      final movements =
+          (hasToday ? recent.where((r) => movementDate(r) == today) : recent)
+              .take(6);
+      final attention = attentionRows(totals, drafts);
+      final caption = Theme.of(context).textTheme.bodySmall
+          ?.copyWith(color: KarvaanDesign.secondary);
+      final head = <Widget>[
+        Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Icon(
+                  Icons.calendar_month_outlined,
+                  size: 17,
+                  color: KarvaanDesign.secondary,
                 ),
-                const SizedBox(height: 10),
-                kpiGrid([
-                  KpiCard(
-                    label: L10n.dispatchedNow,
-                    icon: Icons.local_shipping_outlined,
-                    featured: true,
-                    figure: displayCount(dispatched.length),
-                    detail: kpiDetail('dispatched', totals),
-                    selected: drill == 0,
-                    onTap: () => selectDrill(0),
-                  ),
-                  KpiCard(
-                    label: L10n.customerOutstanding,
-                    icon: Icons.account_balance_wallet_outlined,
-                    accent: KarvaanDesign.money,
-                    figure: displayField(
-                      'MONEY',
-                      totals['customer_outstanding'],
-                    ),
-                    detail: kpiDetail('receipts', totals),
-                    selected: drill == 1,
-                    onTap: () => selectDrill(1),
-                  ),
-                  KpiCard(
-                    label: L10n.settlementsDue,
-                    icon: Icons.payments_outlined,
-                    accent: KarvaanDesign.money,
-                    figure: displayField('MONEY', totals['owner_due']),
-                    detail: kpiDetail('owner_settled', totals),
-                    selected: drill == 2,
-                    onTap: () => selectDrill(2),
-                  ),
-                  KpiCard(
-                    label: L10n.draftTrips,
-                    icon: Icons.edit_note_rounded,
-                    accent: KarvaanDesign.secondary,
-                    figure: displayCount(drafts.length),
-                    period: today,
-                    selected: drill == 3,
-                    onTap: () => selectDrill(3),
-                  ),
-                ]),
-                const SizedBox(height: 8),
-              ];
-              final body = <Widget>[
-                if (drill != null) ...[
-                  drillPanel(totals, dispatched: dispatched, drafts: drafts),
-                  const SizedBox(height: 12),
-                ],
-                LayoutBuilder(
-                  builder: (_, c) {
-                    final chart = vehicleChart(data['rows'] as List, period);
-                    final attentionPanel = dashboardPanel(
-                      title: L10n.needsAttention,
-                      icon: Icons.flag_outlined,
-                      rows: attention,
-                      empty: L10n.nothingNeedsAttention,
-                    );
-                    if (c.maxWidth < 860) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          attentionPanel,
-                          const SizedBox(height: 12),
-                          chart,
-                        ],
-                      );
-                    }
-                    return IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(flex: 3, child: chart),
-                          const SizedBox(width: 12),
-                          Expanded(flex: 2, child: attentionPanel),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-                const SizedBox(height: 12),
-                LayoutBuilder(
-                  builder: (_, c) {
-                    final table = c.maxWidth >= 640;
-                    return dashboardPanel(
-                      title: hasToday || recent.isEmpty
-                          ? L10n.todaysMovements
-                          : const Bilingual(
-                              'dashboard.recentMovements',
-                              'Recent movements',
-                              'حالیہ نقل و حرکت',
-                            ),
-                      icon: Icons.alt_route_rounded,
-                      action: widget.onViewTrips == null
-                          ? null
-                          : TextButton(
-                              onPressed: () => widget.onViewTrips!(null),
-                              child: const BilingualCaption(L10n.viewTrips),
-                            ),
-                      header: table ? movementHeader() : null,
-                      rows: [
-                        for (final r in movements)
-                          panelRow(
-                            table ? movementCells(r) : movementRow(r),
-                            onTap: viewTripAction(r),
-                          ),
-                      ],
-                      empty: L10n.noMovementsToday,
-                    );
-                  },
-                ),
-                const SizedBox(height: 10),
-                BilingualInlineLine(
-                  L10n.generatedAt,
-                  style: caption,
-                  value: Bilingual.data(displayTimestamp(data['generated_at'])),
-                ),
-              ];
-              // With four cards across, the cards stay pinned and only the
-              // panels scroll. Once the cards stack they can outgrow the
-              // window, so the whole dashboard scrolls as one page instead.
-              return LayoutBuilder(
-                builder: (_, c) {
-                  if (c.maxWidth >= 996 &&
-                      c.maxHeight >=
-                          520 * MediaQuery.textScalerOf(context).scale(1)) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        ...head,
-                        Expanded(
-                          child: SingleChildScrollView(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: body,
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  }
-                  return SingleChildScrollView(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [...head, ...body],
-                    ),
-                  );
-                },
-              );
-            },
-          ),
+                BilingualText(L10n.reportPeriod, style: caption),
+                Text(period, style: Theme.of(context).textTheme.labelLarge),
+              ],
+            ),
+            BilingualOwnedText(data['scope'] as String, style: caption),
+          ],
         ),
-      ],
-    ),
+        const SizedBox(height: 10),
+        kpiGrid([
+          KpiCard(
+            label: L10n.dispatchedNow,
+            icon: Icons.local_shipping_outlined,
+            featured: true,
+            figure: displayCount(dispatched.length),
+            selected: drill == 0,
+            onTap: () => selectDrill(0),
+          ),
+          KpiCard(
+            label: L10n.customerOutstanding,
+            icon: Icons.account_balance_wallet_outlined,
+            accent: KarvaanDesign.money,
+            figure: displayField('MONEY', totals['customer_outstanding']),
+            selected: drill == 1,
+            onTap: () => selectDrill(1),
+          ),
+          KpiCard(
+            label: L10n.settlementsDue,
+            icon: Icons.payments_outlined,
+            accent: KarvaanDesign.money,
+            figure: displayField('MONEY', totals['owner_due']),
+            selected: drill == 2,
+            onTap: () => selectDrill(2),
+          ),
+          KpiCard(
+            label: L10n.draftTrips,
+            icon: Icons.edit_note_rounded,
+            accent: KarvaanDesign.secondary,
+            figure: displayCount(drafts.length),
+            selected: drill == 3,
+            onTap: () => selectDrill(3),
+          ),
+        ]),
+        const SizedBox(height: 8),
+      ];
+      final body = <Widget>[
+        if (drill != null) ...[
+          drillPanel(totals, dispatched: dispatched, drafts: drafts),
+          const SizedBox(height: 12),
+        ],
+        LayoutBuilder(
+          builder: (_, c) {
+            final chart = vehicleChart(data['rows'] as List);
+            final attentionPanel = dashboardPanel(
+              title: L10n.needsAttention,
+              icon: Icons.flag_outlined,
+              rows: attention,
+              empty: L10n.nothingNeedsAttention,
+            );
+            if (c.maxWidth < 860) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [attentionPanel, const SizedBox(height: 12), chart],
+              );
+            }
+            return IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(flex: 3, child: chart),
+                  const SizedBox(width: 12),
+                  Expanded(flex: 2, child: attentionPanel),
+                ],
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 12),
+        LayoutBuilder(
+          builder: (_, c) {
+            final table = c.maxWidth >= 640;
+            return dashboardPanel(
+              title: hasToday || recent.isEmpty
+                  ? L10n.todaysMovements
+                  : const Bilingual(
+                      'dashboard.recentMovements',
+                      'Recent movements',
+                      'حالیہ نقل و حرکت',
+                    ),
+              icon: Icons.alt_route_rounded,
+              action: widget.onViewTrips == null
+                  ? null
+                  : TextButton(
+                      onPressed: () => widget.onViewTrips!(null),
+                      child: const BilingualCaption(L10n.viewTrips),
+                    ),
+              header: table ? movementHeader() : null,
+              rows: [
+                for (final r in movements)
+                  panelRow(
+                    table ? movementCells(r) : movementRow(r),
+                    onTap: viewTripAction(r),
+                  ),
+              ],
+              empty: L10n.noMovementsToday,
+            );
+          },
+        ),
+        const SizedBox(height: 10),
+        BilingualInlineLine(
+          L10n.generatedAt,
+          style: caption,
+          value: Bilingual.data(displayTimestamp(data['generated_at'])),
+        ),
+      ];
+      return SingleChildScrollView(
+        key: const ValueKey('dashboard-scroll'),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.backupStatus != null) widget.backupStatus!,
+            ...head,
+            ...body,
+          ],
+        ),
+      );
+    },
   );
 
   /// The headline cards as an even grid: four across on desktop, two by
@@ -823,6 +768,13 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
               ],
             ),
             const SizedBox(height: 8),
+            if (drill != 3) ...[
+              kpiDetail(
+                ['dispatched', 'receipts', 'owner_settled'][drill!],
+                totals,
+              ),
+              const SizedBox(height: 8),
+            ],
             content,
           ],
         ),
@@ -1020,7 +972,7 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
   /// The period by vehicle: the six largest figures of the chosen measure
   /// as bars scaled to the largest. Reads the report rows the dashboard
   /// already fetched; vehicles with nothing for the measure are left out.
-  Widget vehicleChart(List<dynamic> rows, String period) {
+  Widget vehicleChart(List<dynamic> rows) {
     final type = Theme.of(context).textTheme;
     final quiet = type.bodySmall?.copyWith(color: KarvaanDesign.secondary);
     final ranked =
@@ -1102,17 +1054,7 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
                 alignment: WrapAlignment.spaceBetween,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      BilingualText(L10n.vehicles, style: type.titleSmall),
-                      Text(
-                        period,
-                        textDirection: TextDirection.ltr,
-                        style: quiet,
-                      ),
-                    ],
-                  ),
+                  BilingualText(L10n.vehicles, style: type.titleSmall),
                   PopupMenuButton<String>(
                     tooltip: const Bilingual(
                       'dashboard.chooseMeasure',

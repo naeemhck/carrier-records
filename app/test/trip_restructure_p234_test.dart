@@ -322,8 +322,7 @@ void main() {
     await tester.pumpAndSettle();
     // Hero carries the outstanding cell alongside the three quote cells.
     expect(cardText('PKR 165,000.00'), findsWidgets);
-    // Density pass: the tab bar is always visible — no page scroll to
-    // reach it (there is no CustomScrollView anymore).
+    // Bring the Money tab into view in the trip page.
     final moneyTab = find.byKey(const ValueKey('detail-tab-1'));
     await tester.ensureVisible(moneyTab);
     await tester.pumpAndSettle();
