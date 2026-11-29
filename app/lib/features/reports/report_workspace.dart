@@ -68,6 +68,7 @@ class ReportWorkspace extends StatefulWidget {
     this.guard = unguardedTrip,
     this.outputs,
     this.backupStatus,
+    this.onViewTrips,
   });
   final ReportCommands reports;
   final TripRepository trips;
@@ -77,6 +78,7 @@ class ReportWorkspace extends StatefulWidget {
   final Widget Function(Widget) guard;
   final Widget? outputs;
   final Widget? backupStatus;
+  final ValueChanged<String?>? onViewTrips;
   @override
   State<ReportWorkspace> createState() => _ReportWorkspaceState();
 }
@@ -108,6 +110,7 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
   /// Selected KPI drill-down: 0 dispatched, 1 outstanding, 2 settlements,
   /// 3 drafts. Null shows the four cards only.
   int? drill;
+  final _drillPanel = GlobalKey();
 
   /// The measure the dashboard's by-vehicle bars rank.
   String chartMetric = 'customer_fare';
@@ -167,6 +170,22 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
         claims = widget.reports.report('CLAIMS', filters);
       }
     });
+    if (drill != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final panel = _drillPanel.currentContext;
+        if (panel == null) return;
+        // Keep an already visible panel in place. Attention rows can open
+        // a panel above the viewport, whereas a phone KPI opens one below.
+        Scrollable.ensureVisible(
+          panel,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        );
+        Scrollable.ensureVisible(
+          panel,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+        );
+      });
+    }
   }
 
   void openReportBuilder() {
@@ -402,41 +421,85 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
               final today =
                   '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
               final period = '${from.text.trim()} — ${to.text.trim()}';
-              final movements = todaysMovementRows(dispatched, arrived, today);
+              final recent = [...dispatched, ...arrived]
+                ..removeWhere(
+                  (r) =>
+                      movementDate(r).isEmpty ||
+                      movementDate(r).compareTo(today) > 0,
+                )
+                ..sort((a, b) => movementDate(b).compareTo(movementDate(a)));
+              final hasToday =
+                  recent.isNotEmpty && movementDate(recent.first) == today;
+              final movements =
+                  (hasToday
+                          ? recent.where((r) => movementDate(r) == today)
+                          : recent)
+                      .take(6);
               final attention = attentionRows(totals, drafts);
               final caption = Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: KarvaanDesign.secondary);
               final head = <Widget>[
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 4,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        const Icon(
+                          Icons.calendar_month_outlined,
+                          size: 17,
+                          color: KarvaanDesign.secondary,
+                        ),
+                        BilingualText(L10n.reportPeriod, style: caption),
+                        Text(
+                          period,
+                          style: Theme.of(context).textTheme.labelLarge,
+                        ),
+                      ],
+                    ),
+                    BilingualOwnedText(data['scope'] as String, style: caption),
+                  ],
+                ),
+                const SizedBox(height: 10),
                 kpiGrid([
                   KpiCard(
                     label: L10n.dispatchedNow,
+                    icon: Icons.local_shipping_outlined,
+                    featured: true,
                     figure: displayCount(dispatched.length),
                     detail: kpiDetail('dispatched', totals),
-                    period: period,
                     selected: drill == 0,
                     onTap: () => selectDrill(0),
                   ),
                   KpiCard(
                     label: L10n.customerOutstanding,
+                    icon: Icons.account_balance_wallet_outlined,
+                    accent: KarvaanDesign.money,
                     figure: displayField(
                       'MONEY',
                       totals['customer_outstanding'],
                     ),
                     detail: kpiDetail('receipts', totals),
-                    period: period,
                     selected: drill == 1,
                     onTap: () => selectDrill(1),
                   ),
                   KpiCard(
                     label: L10n.settlementsDue,
+                    icon: Icons.payments_outlined,
+                    accent: KarvaanDesign.money,
                     figure: displayField('MONEY', totals['owner_due']),
                     detail: kpiDetail('owner_settled', totals),
-                    period: period,
                     selected: drill == 2,
                     onTap: () => selectDrill(2),
                   ),
                   KpiCard(
                     label: L10n.draftTrips,
+                    icon: Icons.edit_note_rounded,
+                    accent: KarvaanDesign.secondary,
                     figure: displayCount(drafts.length),
                     period: today,
                     selected: drill == 3,
@@ -444,35 +507,6 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
                   ),
                 ]),
                 const SizedBox(height: 8),
-                LayoutBuilder(
-                  builder: (_, c) {
-                    final scope = BilingualOwnedText(
-                      data['scope'] as String,
-                      style: caption,
-                    );
-                    final generated = BilingualInlineLine(
-                      L10n.generatedAt,
-                      style: caption,
-                      value: Bilingual.data(
-                        displayTimestamp(data['generated_at']),
-                      ),
-                    );
-                    if (c.maxWidth < 720) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [scope, const SizedBox(height: 2), generated],
-                      );
-                    }
-                    return Row(
-                      children: [
-                        Expanded(child: scope),
-                        const SizedBox(width: 16),
-                        generated,
-                      ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 12),
               ];
               final body = <Widget>[
                 if (drill != null) ...[
@@ -481,13 +515,10 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
                 ],
                 LayoutBuilder(
                   builder: (_, c) {
-                    final chart = vehicleChart(
-                      data['rows'] as List,
-                      period,
-                      inline: c.maxWidth >= 560,
-                    );
+                    final chart = vehicleChart(data['rows'] as List, period);
                     final attentionPanel = dashboardPanel(
                       title: L10n.needsAttention,
+                      icon: Icons.flag_outlined,
                       rows: attention,
                       empty: L10n.nothingNeedsAttention,
                     );
@@ -495,9 +526,9 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          chart,
-                          const SizedBox(height: 12),
                           attentionPanel,
+                          const SizedBox(height: 12),
+                          chart,
                         ],
                       );
                     }
@@ -518,15 +549,37 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
                   builder: (_, c) {
                     final table = c.maxWidth >= 640;
                     return dashboardPanel(
-                      title: L10n.todaysMovements,
+                      title: hasToday || recent.isEmpty
+                          ? L10n.todaysMovements
+                          : const Bilingual(
+                              'dashboard.recentMovements',
+                              'Recent movements',
+                              'حالیہ نقل و حرکت',
+                            ),
+                      icon: Icons.alt_route_rounded,
+                      action: widget.onViewTrips == null
+                          ? null
+                          : TextButton(
+                              onPressed: () => widget.onViewTrips!(null),
+                              child: const BilingualCaption(L10n.viewTrips),
+                            ),
                       header: table ? movementHeader() : null,
                       rows: [
                         for (final r in movements)
-                          panelRow(table ? movementCells(r) : movementRow(r)),
+                          panelRow(
+                            table ? movementCells(r) : movementRow(r),
+                            onTap: viewTripAction(r),
+                          ),
                       ],
                       empty: L10n.noMovementsToday,
                     );
                   },
+                ),
+                const SizedBox(height: 10),
+                BilingualInlineLine(
+                  L10n.generatedAt,
+                  style: caption,
+                  value: Bilingual.data(displayTimestamp(data['generated_at'])),
                 ),
               ];
               // With four cards across, the cards stay pinned and only the
@@ -534,12 +587,21 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
               // window, so the whole dashboard scrolls as one page instead.
               return LayoutBuilder(
                 builder: (_, c) {
-                  if (c.maxWidth >= 996) {
+                  if (c.maxWidth >= 996 &&
+                      c.maxHeight >=
+                          520 * MediaQuery.textScalerOf(context).scale(1)) {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         ...head,
-                        Expanded(child: ListView(children: body)),
+                        Expanded(
+                          child: SingleChildScrollView(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: body,
+                            ),
+                          ),
+                        ),
                       ],
                     );
                   }
@@ -600,9 +662,11 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
   /// drill-down above it stays the only card on the page.
   Widget dashboardPanel({
     required Bilingual title,
+    required IconData icon,
     required List<Widget> rows,
     required Bilingual empty,
     Widget? header,
+    Widget? action,
   }) {
     final type = Theme.of(context).textTheme;
     return KarvaanGlass(
@@ -616,6 +680,8 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
               child: Row(
                 children: [
+                  Icon(icon, size: 19, color: KarvaanDesign.secondary),
+                  const SizedBox(width: 9),
                   Expanded(child: BilingualText(title, style: type.titleSmall)),
                   if (rows.isNotEmpty) ...[
                     const SizedBox(width: 8),
@@ -640,6 +706,13 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
                       ),
                     ),
                   ],
+                  if (action != null)
+                    Flexible(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: action,
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -678,11 +751,29 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
   }
 
   /// A panel row: uniform inset, optionally tappable across its full width.
+  VoidCallback? viewTripAction(Map<String, dynamic> row) {
+    final id = row['id'];
+    final open = widget.onViewTrips;
+    return id is String && open != null ? () => open(id) : null;
+  }
+
   Widget panelRow(Widget child, {VoidCallback? onTap}) => InkWell(
     onTap: onTap,
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      child: child,
+      child: onTap == null
+          ? child
+          : Row(
+              children: [
+                Expanded(child: child),
+                const SizedBox(width: 8),
+                const Icon(
+                  Icons.chevron_right,
+                  size: 16,
+                  color: KarvaanDesign.secondary,
+                ),
+              ],
+            ),
     ),
   );
 
@@ -710,6 +801,7 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
       );
     }
     return Card(
+      key: _drillPanel,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -750,6 +842,7 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
         for (final row in rows)
           BilingualListTile(
             dense: true,
+            onTap: viewTripAction(row),
             title: Row(
               children: [
                 Expanded(
@@ -767,20 +860,10 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
     );
   }
 
-  /// Today's movements (plan §5.2): trips dispatched or arrived today.
-  /// Reads only the already-fetched state lists.
-  List<Map<String, dynamic>> todaysMovementRows(
-    List<Map<String, dynamic>> dispatched,
-    List<Map<String, dynamic>> arrived,
-    String today,
-  ) {
-    bool isToday(Object? value) => (value ?? '').toString().startsWith(today);
-    return [
-      for (final r in dispatched)
-        if (isToday(r['dispatch_date'])) r,
-      for (final r in arrived)
-        if (isToday(r['arrival_date'])) r,
-    ].take(6).toList();
+  String movementDate(Map<String, dynamic> row) {
+    final date =
+        row[row['state'] == 'ARRIVED' ? 'arrival_date' : 'dispatch_date'];
+    return date is String ? date.split('T').first : '';
   }
 
   Widget movementRow(Map<String, dynamic> r) {
@@ -794,6 +877,7 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
     final meta = [
       (r['trip_number'] ?? '').toString(),
       (r['registration'] ?? '').toString(),
+      movementDate(r),
     ].where((s) => s.isNotEmpty).join(' · ');
     return Row(
       children: [
@@ -867,7 +951,16 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
       children: [
         Expanded(
           flex: 3,
-          child: cell((r['trip_number'] ?? '').toString(), type.titleSmall),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              cell((r['trip_number'] ?? '').toString(), type.titleSmall),
+              cell(
+                movementDate(r),
+                type.bodySmall?.copyWith(color: KarvaanDesign.secondary),
+              ),
+            ],
+          ),
         ),
         Expanded(flex: 4, child: cell(route, type.bodyMedium)),
         Expanded(
@@ -894,7 +987,10 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
     spacing: 6,
     crossAxisAlignment: WrapCrossAlignment.center,
     children: [
-      BilingualText(_valueLabel(key, lifetime: false, plainLabel: true)),
+      BilingualText(
+        _valueLabel(key, lifetime: false, plainLabel: true),
+        stacked: false,
+      ),
       Text(
         displayField(
           ['dispatched', 'arrived'].contains(key) ? 'INTEGER' : 'MONEY',
@@ -924,11 +1020,7 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
   /// The period by vehicle: the six largest figures of the chosen measure
   /// as bars scaled to the largest. Reads the report rows the dashboard
   /// already fetched; vehicles with nothing for the measure are left out.
-  Widget vehicleChart(
-    List<dynamic> rows,
-    String period, {
-    required bool inline,
-  }) {
+  Widget vehicleChart(List<dynamic> rows, String period) {
     final type = Theme.of(context).textTheme;
     final quiet = type.bodySmall?.copyWith(color: KarvaanDesign.secondary);
     final ranked =
@@ -980,36 +1072,18 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
       );
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
-        child: inline
-            ? Row(
-                children: [
-                  SizedBox(width: 150, child: name),
-                  const SizedBox(width: 12),
-                  Expanded(child: bar(entry.$2)),
-                  const SizedBox(width: 12),
-                  SizedBox(
-                    width: 150,
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: figure,
-                    ),
-                  ),
-                ],
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(child: name),
-                      const SizedBox(width: 12),
-                      figure,
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  bar(entry.$2),
-                ],
-              ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 12,
+              children: [name, figure],
+            ),
+            const SizedBox(height: 6),
+            bar(entry.$2),
+          ],
+        ),
       );
     }
 
@@ -1022,23 +1096,71 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              BilingualText(L10n.vehicles, style: type.titleSmall),
-              const SizedBox(height: 2),
-              Text(period, textDirection: TextDirection.ltr, style: quiet),
-              const SizedBox(height: 10),
               Wrap(
-                spacing: 6,
-                runSpacing: 6,
+                spacing: 12,
+                runSpacing: 8,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  for (final key in _chartMetrics)
-                    ChoiceChip(
-                      key: ValueKey('dashboard-chart-$key'),
-                      label: BilingualText(
-                        _valueLabel(key, lifetime: false, plainLabel: true),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      BilingualText(L10n.vehicles, style: type.titleSmall),
+                      Text(
+                        period,
+                        textDirection: TextDirection.ltr,
+                        style: quiet,
                       ),
-                      selected: chartMetric == key,
-                      onSelected: (_) => setState(() => chartMetric = key),
+                    ],
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: const Bilingual(
+                      'dashboard.chooseMeasure',
+                      'Choose chart measure',
+                      'چارٹ کا پیمانہ منتخب کریں',
+                    ).inMode(LanguageModeStore.instance.mode.value),
+                    initialValue: chartMetric,
+                    onSelected: (metric) =>
+                        setState(() => chartMetric = metric),
+                    itemBuilder: (_) => [
+                      for (final key in _chartMetrics)
+                        CheckedPopupMenuItem(
+                          value: key,
+                          checked: key == chartMetric,
+                          child: BilingualText(
+                            _valueLabel(key, lifetime: false, plainLabel: true),
+                          ),
+                        ),
+                    ],
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: KarvaanDesign.background,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: KarvaanDesign.borderColor),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        child: Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 6,
+                          children: [
+                            BilingualText(
+                              _valueLabel(
+                                chartMetric,
+                                lifetime: false,
+                                plainLabel: true,
+                              ),
+                              style: type.labelMedium,
+                            ),
+                            const Icon(Icons.expand_more, size: 16),
+                          ],
+                        ),
+                      ),
                     ),
+                  ),
                 ],
               ),
               const SizedBox(height: 8),
@@ -1071,9 +1193,11 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
             children: [
               Expanded(child: BilingualText(label, style: type.titleSmall)),
               const SizedBox(width: 8),
-              KarvaanFigure(
-                displayField('MONEY', totals[key]),
-                style: type.titleMedium?.copyWith(color: color),
+              Flexible(
+                child: KarvaanFigure(
+                  displayField('MONEY', totals[key]),
+                  style: type.titleMedium?.copyWith(color: color),
+                ),
               ),
             ],
           ),
@@ -1081,9 +1205,12 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
         );
     return [
       for (final r in drafts.take(5))
-        panelRow(movementRow(r), onTap: () => selectDrill(3)),
+        panelRow(
+          movementRow(r),
+          onTap: viewTripAction(r) ?? () => selectDrill(3),
+        ),
       if (!_isZeroKpi('owner_due', totals['owner_due']))
-        moneyRow(L10n.settlementsDue, 'owner_due', KarvaanDesign.attention, 2),
+        moneyRow(L10n.settlementsDue, 'owner_due', const Color(0xFF915300), 2),
       if (!_isZeroKpi('customer_outstanding', totals['customer_outstanding']))
         moneyRow(
           L10n.customerOutstanding,
@@ -1454,6 +1581,12 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
       if (widget.outputs != null)
         ShellHeaderAction(
           child: TextButton(
+            style: widget.dashboard
+                ? TextButton.styleFrom(
+                    backgroundColor: KarvaanDesign.primary,
+                    foregroundColor: Colors.white,
+                  )
+                : null,
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => widget.guard(widget.outputs!)),

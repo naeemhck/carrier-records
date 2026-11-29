@@ -128,6 +128,7 @@ class WorkspaceShell extends StatefulWidget {
     required this.child,
     this.canReturnHome,
     this.headerRegistry,
+    this.startOnDashboard = false,
   });
   final StaffSession? session;
   final GlobalKey<NavigatorState> navigatorKey;
@@ -138,11 +139,26 @@ class WorkspaceShell extends StatefulWidget {
   /// workspace route. When omitted the shell owns a private registry
   /// (unit hosts); the most recent registration then wins.
   final ShellHeaderRegistry? headerRegistry;
+  final bool startOnDashboard;
+
   @override
   State<WorkspaceShell> createState() => _WorkspaceShellState();
 }
 
 class _WorkspaceShellState extends State<WorkspaceShell> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.startOnDashboard) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            widget.session?.profile?['must_change_password'] == false) {
+          open(WorkspaceDestination.dashboard);
+        }
+      });
+    }
+  }
+
   bool collapsed = false;
   WorkspaceDestination? selected;
   late final ShellHeaderRegistry _headers =
@@ -154,7 +170,10 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     return '${p?['id']}:${p?['role']}:$offices';
   }
 
-  Future<void> open(WorkspaceDestination destination) async {
+  Future<void> open(
+    WorkspaceDestination destination, {
+    String? initialTripId,
+  }) async {
     final session = widget.session!, p = session.profile!;
     if (!destination.allowed(p['role'] == 'ADMIN')) return;
     final granted = scope(p);
@@ -221,6 +240,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       corrections: CorrectionRepository(client),
       finance: FinancialRepository(client),
       moneyMode: moneyMode,
+      initialTripId: initialTripId,
       onExpenses: () => widget.navigatorKey.currentState!.push<void>(
         MaterialPageRoute(builder: (_) => guard(expensesPage())),
       ),
@@ -243,6 +263,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         masters: masters,
         offices: offices,
         dashboard: destination == WorkspaceDestination.dashboard,
+        onViewTrips: (id) =>
+            open(WorkspaceDestination.trips, initialTripId: id),
         guard: guard,
         outputs: outputPage(),
       ),
@@ -301,7 +323,11 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         final destinations = WorkspaceDestination.values
             .where((d) => d.allowed(admin))
             .toList();
-        Widget navigation(bool compact, {VoidCallback? dismiss}) {
+        Widget navigation(
+          bool compact, {
+          VoidCallback? dismiss,
+          VoidCallback? expandDrawer,
+        }) {
           final mode = LanguageModeStore.instance.mode.value;
           Widget item(WorkspaceDestination destination) {
             final active = selected == destination;
@@ -314,7 +340,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
               child: Material(
                 color: active
-                    ? KarvaanDesign.primarySurface
+                    ? KarvaanDesign.navigationSelected
                     : Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
                 child: compact
@@ -323,8 +349,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                         tooltip: destination.label.inMode(mode),
                         icon: Icon(destination.icon, size: 20),
                         color: active
-                            ? KarvaanDesign.primary
-                            : KarvaanDesign.secondary,
+                            ? Colors.white
+                            : KarvaanDesign.navigationMuted,
                         isSelected: active,
                         onPressed: go,
                       )
@@ -353,8 +379,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                                   destination.icon,
                                   size: 18,
                                   color: active
-                                      ? KarvaanDesign.primary
-                                      : KarvaanDesign.secondary,
+                                      ? Colors.white
+                                      : KarvaanDesign.navigationMuted,
                                 ),
                                 const SizedBox(width: 10),
                                 Expanded(
@@ -367,8 +393,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                                           ? FontWeight.w600
                                           : FontWeight.w500,
                                       color: active
-                                          ? KarvaanDesign.primary
-                                          : KarvaanDesign.ink,
+                                          ? Colors.white
+                                          : KarvaanDesign.navigationText,
                                     ),
                                   ),
                                 ),
@@ -384,9 +410,9 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           return Container(
             width: compact ? 64 : 232,
             decoration: const BoxDecoration(
-              color: KarvaanDesign.surface,
+              color: KarvaanDesign.navigationInk,
               border: Border(
-                right: BorderSide(color: KarvaanDesign.borderColor),
+                right: BorderSide(color: KarvaanDesign.navigationRule),
               ),
             ),
             child: Column(
@@ -401,7 +427,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                       if (compact) const SizedBox(width: 16),
                       const DecoratedBox(
                         decoration: BoxDecoration(
-                          color: KarvaanDesign.primary,
+                          color: KarvaanDesign.navigationSelected,
                           borderRadius: BorderRadius.all(Radius.circular(7)),
                         ),
                         child: Padding(
@@ -421,11 +447,13 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w700,
-                              color: KarvaanDesign.headingInk,
+                              color: Colors.white,
                             ),
                           ),
                         ),
                       ],
+                      if (dismiss != null)
+                        CloseButton(color: Colors.white, onPressed: dismiss),
                     ],
                   ),
                 ),
@@ -453,38 +481,49 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                                 height: 16 / KarvaanTypography.micro,
                                 letterSpacing: 0.8,
                                 fontWeight: FontWeight.w600,
-                                color: KarvaanDesign.secondary,
+                                color: KarvaanDesign.navigationMuted,
                               ),
                             ),
                           ),
                         if (compact &&
                             i > 0 &&
                             destinations[i].group != destinations[i - 1].group)
-                          const Divider(height: 13, indent: 16, endIndent: 16),
+                          const Divider(
+                            height: 13,
+                            indent: 16,
+                            endIndent: 16,
+                            color: KarvaanDesign.navigationRule,
+                          ),
                         item(destinations[i]),
                       ],
                     ],
                   ),
                 ),
-                const Divider(height: 1),
-                Align(
-                  alignment: compact ? Alignment.center : Alignment.centerRight,
-                  child: IconButton(
-                    onPressed: () => setState(() => collapsed = !collapsed),
-                    tooltip:
-                        (compact
-                                ? L10n.expandNavigation
-                                : L10n.collapseNavigation)
-                            .inMode(mode),
-                    iconSize: 18,
-                    color: KarvaanDesign.secondary,
-                    icon: Icon(
-                      compact
-                          ? Icons.keyboard_double_arrow_right
-                          : Icons.keyboard_double_arrow_left,
+                if (dismiss == null)
+                  const Divider(height: 1, color: KarvaanDesign.navigationRule),
+                if (dismiss == null)
+                  Align(
+                    alignment: compact
+                        ? Alignment.center
+                        : Alignment.centerRight,
+                    child: IconButton(
+                      onPressed:
+                          expandDrawer ??
+                          () => setState(() => collapsed = !collapsed),
+                      tooltip:
+                          (compact
+                                  ? L10n.expandNavigation
+                                  : L10n.collapseNavigation)
+                              .inMode(mode),
+                      iconSize: 18,
+                      color: KarvaanDesign.navigationMuted,
+                      icon: Icon(
+                        compact
+                            ? Icons.keyboard_double_arrow_right
+                            : Icons.keyboard_double_arrow_left,
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
           );
@@ -526,10 +565,33 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
               // manual collapse toggle still applies at desktop widths.
               final compactRail = collapsed || (!narrow && width < 1024);
               return Scaffold(
+                drawer: width < 1024
+                    ? Drawer(
+                        width: 288,
+                        backgroundColor: KarvaanDesign.navigationInk,
+                        child: SafeArea(
+                          child: Builder(
+                            builder: (drawerContext) => navigation(
+                              false,
+                              dismiss: () =>
+                                  Scaffold.of(drawerContext).closeDrawer(),
+                            ),
+                          ),
+                        ),
+                      )
+                    : null,
                 body: SafeArea(
                   child: Row(
                     children: [
-                      if (!narrow) navigation(compactRail),
+                      if (!narrow)
+                        Builder(
+                          builder: (railContext) => navigation(
+                            compactRail,
+                            expandDrawer: width < 1024
+                                ? Scaffold.of(railContext).openDrawer
+                                : null,
+                          ),
+                        ),
                       Expanded(
                         child: Column(
                           children: [
@@ -579,23 +641,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                                                           .value,
                                                     ),
                                                 icon: const Icon(Icons.menu),
-                                                onPressed: () =>
-                                                    showDialog<void>(
-                                                      animationStyle:
-                                                          AnimationStyle
-                                                              .noAnimation,
-                                                      context: context,
-                                                      builder: (overlay) =>
-                                                          Dialog(
-                                                            child: navigation(
-                                                              false,
-                                                              dismiss: () =>
-                                                                  Navigator.pop(
-                                                                    overlay,
-                                                                  ),
-                                                            ),
-                                                          ),
-                                                    ),
+                                                onPressed: Scaffold.of(context)
+                                                    .openDrawer,
                                               ),
                                             ),
                                           if (spec != null && canPop)

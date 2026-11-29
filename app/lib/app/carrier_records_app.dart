@@ -26,7 +26,13 @@ String tripScope(Map<String, dynamic>? profile) {
 }
 
 class CarrierRecordsApp extends StatefulWidget {
-  const CarrierRecordsApp({super.key, this.session, this.setupError});
+  const CarrierRecordsApp({
+    super.key,
+    this.session,
+    this.setupError,
+    this.startOnDashboard = false,
+  });
+  final bool startOnDashboard;
   final StaffSession? session;
   final String? setupError;
   @override
@@ -50,6 +56,7 @@ class _CarrierRecordsAppState extends State<CarrierRecordsApp> {
         navigatorKey: _workspaceNavigator,
         observers: [_workspaceObserver],
         builder: (context, state, child) => WorkspaceShell(
+          startOnDashboard: widget.startOnDashboard,
           session: widget.session,
           navigatorKey: _workspaceNavigator,
           canReturnHome: () => _workspaceObserver.canReturnHome,

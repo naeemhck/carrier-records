@@ -13,6 +13,11 @@ import 'karvaan_typography.dart';
 abstract final class KarvaanDesign {
   static const primary = Color(0xFF1E40AF);
   static const primaryBright = Color(0xFF3B82F6);
+  static const navigationInk = Color(0xFF15243B);
+  static const navigationSelected = Color(0xFF304D72);
+  static const navigationText = Color(0xFFEAF0F8);
+  static const navigationMuted = Color(0xFFB5C5D9);
+  static const navigationRule = Color(0xFF34445B);
 
   /// Tinted fill for selected navigation, tabs, chips and the Dispatched
   /// status. Never a border.

@@ -12,5 +12,12 @@ import 'preview/preview_backend.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await LanguageModeStore.instance.load();
-  runApp(ProviderScope(child: CarrierRecordsApp(session: PreviewSession())));
+  runApp(
+    ProviderScope(
+      child: CarrierRecordsApp(
+        session: PreviewSession(),
+        startOnDashboard: true,
+      ),
+    ),
+  );
 }

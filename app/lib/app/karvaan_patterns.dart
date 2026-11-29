@@ -137,12 +137,15 @@ class _DashedLinePainter extends CustomPainter {
 
 /// A dashboard section card: quiet label, one headline tabular figure, then
 /// an optional supporting fact and period. Tapping drills into the records
-/// behind the figure; the corner pill is that affordance.
+/// behind the figure. The chevron indicates whether the breakdown is open.
 class KpiCard extends StatelessWidget {
   const KpiCard({
     super.key,
     required this.label,
     required this.figure,
+    this.icon,
+    this.featured = false,
+    this.accent = KarvaanDesign.primary,
     this.detail,
     this.period,
     this.onTap,
@@ -150,6 +153,9 @@ class KpiCard extends StatelessWidget {
   });
   final Bilingual label;
   final String figure;
+  final IconData? icon;
+  final bool featured;
+  final Color accent;
 
   /// One supporting fact under the figure, in the card's emphasis weight.
   final Widget? detail;
@@ -161,25 +167,34 @@ class KpiCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final type = KarvaanTypography.textTheme;
-    final quiet = type.bodySmall?.copyWith(color: KarvaanDesign.secondary);
-    final radius = BorderRadius.circular(10);
+    final ink = featured ? Colors.white : KarvaanDesign.headingInk;
+    final muted = featured ? const Color(0xFFDBEAFE) : KarvaanDesign.secondary;
+    final quiet = type.bodySmall?.copyWith(color: muted);
+    final compact = icon != null && MediaQuery.sizeOf(context).width < 600;
+    final title = BilingualText(
+      label,
+      stacked: false,
+      style: type.labelLarge?.copyWith(color: ink),
+    );
+    final radius = BorderRadius.circular(14);
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: radius,
         border: Border.all(
-          color: selected ? KarvaanDesign.primary : KarvaanDesign.borderColor,
+          color: selected
+              ? accent
+              : featured
+              ? KarvaanDesign.primary
+              : KarvaanDesign.borderColor,
         ),
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            KarvaanDesign.surface,
-            Color.alphaBlend(
-              KarvaanDesign.primary.withValues(alpha: 0.04),
-              KarvaanDesign.surface,
-            ),
-          ],
-        ),
+        color: KarvaanDesign.surface,
+        gradient: featured
+            ? const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF182F60), Color(0xFF264D9B)],
+              )
+            : null,
         boxShadow: [
           if (selected)
             BoxShadow(
@@ -199,77 +214,124 @@ class KpiCard extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           borderRadius: radius,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
+          child: CustomPaint(
+            painter: featured ? const _RouteWatermark() : null,
+            child: Semantics(
+              button: onTap != null,
+              selected: selected,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Expanded(child: BilingualText(label, style: quiet)),
-                    if (onTap != null) ...[
-                      const SizedBox(width: 8),
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? KarvaanDesign.primarySurface
-                              : KarvaanDesign.surface,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: selected
-                                ? KarvaanDesign.primary
-                                : KarvaanDesign.borderColor,
+                    if (icon != null) ...[
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: featured
+                                  ? Colors.white.withValues(alpha: .14)
+                                  : accent.withValues(alpha: .08),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(7),
+                              child: Icon(
+                                icon,
+                                color: featured ? Colors.white : accent,
+                                size: 18,
+                              ),
+                            ),
                           ),
+                          if (compact) ...[
+                            const SizedBox(width: 10),
+                            Expanded(child: title),
+                          ] else
+                            const Spacer(),
+                          if (onTap != null)
+                            Icon(
+                              selected ? Icons.expand_less : Icons.expand_more,
+                              size: 18,
+                              color: muted,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    if (!compact) title,
+                    const SizedBox(height: 4),
+                    KarvaanFigure(
+                      figure,
+                      style: type.headlineSmall?.copyWith(
+                        color: ink,
+                        fontSize: featured ? 32 : null,
+                      ),
+                    ),
+                    if (detail != null) ...[
+                      const SizedBox(height: 4),
+                      DefaultTextStyle.merge(
+                        style: type.bodySmall?.copyWith(
+                          color: muted,
+                          fontWeight: FontWeight.w500,
                         ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          child: Icon(
-                            selected
-                                ? Icons.keyboard_arrow_up
-                                : Icons.arrow_outward,
-                            size: 14,
-                            color: selected
-                                ? KarvaanDesign.primary
-                                : KarvaanDesign.secondary,
-                          ),
-                        ),
+                        child: detail!,
+                      ),
+                    ],
+                    if (period != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        period!,
+                        textDirection: TextDirection.ltr,
+                        style: quiet,
                       ),
                     ],
                   ],
                 ),
-                const SizedBox(height: 6),
-                KarvaanFigure(
-                  figure,
-                  style: type.headlineSmall?.copyWith(
-                    color: KarvaanDesign.headingInk,
-                  ),
-                ),
-                if (detail != null) ...[
-                  const SizedBox(height: 4),
-                  DefaultTextStyle.merge(
-                    style: type.bodySmall?.copyWith(
-                      color: KarvaanDesign.ink,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    child: detail!,
-                  ),
-                ],
-                if (period != null) ...[
-                  const SizedBox(height: 2),
-                  Text(period!, textDirection: TextDirection.ltr, style: quiet),
-                ],
-              ],
+              ),
             ),
           ),
         ),
       ),
     );
   }
+}
+
+/// A route line behind the in-transit count.
+class _RouteWatermark extends CustomPainter {
+  const _RouteWatermark();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = const Color(0x20FFFFFF)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4;
+    canvas.save();
+    canvas.clipRRect(
+      RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(14)),
+    );
+    final stop = Offset(size.width * .86, size.height * .62);
+    final path = Path()
+      ..moveTo(size.width * .6, size.height + 1)
+      ..lineTo(size.width * .6, stop.dy + 28)
+      ..quadraticBezierTo(
+        size.width * .6,
+        stop.dy + 20,
+        size.width * .6 + 8,
+        stop.dy + 20,
+      )
+      ..lineTo(stop.dx - 20, stop.dy + 20)
+      ..lineTo(stop.dx, stop.dy)
+      ..lineTo(stop.dx, -1);
+    canvas.drawPath(path, paint);
+    canvas.drawCircle(stop, 5, paint..style = PaintingStyle.fill);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_RouteWatermark oldDelegate) => false;
 }
 
 /// Receivables aging bands. Tapping a band filters the table beneath it.

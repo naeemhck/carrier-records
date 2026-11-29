@@ -174,6 +174,29 @@ void main() {
     await tapKpi('Reports');
     expect(englishTextContaining('Report period'), findsOneWidget);
   });
+  testWidgets('Phone KPI tap brings the records into the viewport', (t) async {
+    t.view.physicalSize = const Size(390, 700);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(
+      MaterialApp(
+        home: ReportWorkspace(
+          reports: ReportsFake(),
+          trips: KpiFakeTrips(),
+          masters: FakeMasters(),
+          offices: const [],
+          dashboard: true,
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.byType(KpiCard).first);
+    await t.pumpAndSettle();
+    expect(find.text('T14-DISPATCHED-1').hitTestable(), findsOneWidget);
+    expect(find.text('T14-DISPATCHED-2').hitTestable(), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('Builder settlement total traces to its party breakdown', (
     t,
   ) async {

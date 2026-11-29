@@ -124,9 +124,11 @@ class TripWorkspace extends StatefulWidget {
     this.corrections,
     this.moneyMode = false,
     this.onExpenses,
+    this.initialTripId,
   });
   final Future<void> Function()? onExpenses;
   final bool moneyMode;
+  final String? initialTripId;
   final TripRepository repository;
   final MasterRepository masters;
   final List<Map<String, dynamic>> offices;
@@ -180,6 +182,12 @@ class _TripWorkspaceState extends State<TripWorkspace> {
   void initState() {
     super.initState();
     page = fetch();
+    final requested = widget.initialTripId;
+    if (requested != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) detail(requested);
+      });
+    }
   }
 
   Future<TripPage> fetch() => widget.repository.list(
