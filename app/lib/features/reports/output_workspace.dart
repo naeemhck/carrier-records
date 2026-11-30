@@ -1238,26 +1238,60 @@ class OutputPreview extends StatelessWidget {
     final offset = data['page_offset'] as int;
     final totals = data['totals'] as Map;
     final kind = (data['report_kind'] as String?) ?? reportKind;
+    final invoice = kind == 'CUSTOMER_INVOICE';
     final title = kind != null && outputTitles.containsKey(kind)
         ? ownedMessage(outputTitles[kind])
         : L10n.authorizedPreview;
     final company = (meta['company_name'] as String?)?.trim();
+    Bilingual invoiceLabel(String key, Bilingual fallback) => switch (key) {
+      'period' => L10n.reportPeriod,
+      'issuer_name' => const Bilingual(
+        'invoice.issuedBy',
+        'Issued by',
+        'جاری کرنے والا',
+      ),
+      'invoice_total' => const Bilingual(
+        'invoice.total',
+        'Invoice total',
+        'بل کی کل رقم',
+      ),
+      'record_name' => L10n.trip,
+      'vehicle_registration' => L10n.vehicle,
+      _ => Bilingual(
+        fallback.key,
+        fallback.en.split(' — ').first,
+        fallback.ur.split(' — ').first,
+      ),
+    };
     Bilingual summaryLabel(String key) => ownedMessage(
       summaries.where((f) => f['field_key'] == key).firstOrNull?['label'] ??
           key,
     );
-    Widget totalLine(String key) {
+    Widget totalLine(String key, {bool headline = false}) {
+      final label = invoice
+          ? invoiceLabel(key, summaryLabel(key))
+          : summaryLabel(key);
+      final value = displayField(
+        integerKeys.contains(key) ? 'INTEGER' : 'MONEY',
+        totals[key],
+      );
+      if (headline) {
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: KarvaanDesign.primarySurface,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: KarvaanMetric(label: label, formattedValue: value),
+          ),
+        );
+      }
       // The canonical "Label: value" pair — the same construction the
       // preview has always used (findable as plain text in both
       // languages; handoff group 7's repetition complaint targeted the
       // metadata block, which uses the inline form above).
-      final text = L10n.labelValuesfb62fe.withValues([
-        summaryLabel(key),
-        displayField(
-          integerKeys.contains(key) ? 'INTEGER' : 'MONEY',
-          totals[key],
-        ),
-      ]);
+      final text = L10n.labelValuesfb62fe.withValues([label, value]);
       if (isBalanceDueKey(key)) {
         return DecoratedBox(
           decoration: BoxDecoration(
@@ -1298,19 +1332,24 @@ class OutputPreview extends StatelessWidget {
       _ => null,
     };
     double columnWidth(Map field) => switch (field['value_type']) {
-      'INTEGER' || 'BOOLEAN' => 94,
-      'DATE' => 128,
-      'MONEY' => 156,
+      'INTEGER' || 'BOOLEAN' => invoice ? 64 : 94,
+      'DATE' => invoice ? 94 : 128,
+      'MONEY' => invoice ? 106 : 156,
       _ =>
         field['field_key'] == 'notes' || field['field_key'] == 'pickup_drop'
             ? 240
+            : invoice
+            ? 106
             : 165,
     };
     final essentialKeys = <String>[
       if (primaryKey != null && totals.containsKey(primaryKey)) primaryKey,
       for (final (_, keys) in _previewTotalSections)
         for (final key in keys)
-          if (key != primaryKey && totals.containsKey(key) && !isZeroTotal(key))
+          if (key != primaryKey &&
+              !(invoice && key == 'customer_fare') &&
+              totals.containsKey(key) &&
+              !isZeroTotal(key))
             key,
       for (final key in totals.keys.map((k) => k as String))
         if (key != primaryKey &&
@@ -1371,7 +1410,12 @@ class OutputPreview extends StatelessWidget {
                     primaryKey,
                   ].contains(f['field_key']))
                     BilingualInlineLine(
-                      ownedMessage(f['label']),
+                      invoice
+                          ? invoiceLabel(
+                              f['field_key'] as String,
+                              ownedMessage(f['label']),
+                            )
+                          : ownedMessage(f['label']),
                       value: Bilingual.data(
                         rtlInvoice
                             ? invoiceMetadataInUrdu(
@@ -1390,7 +1434,10 @@ class OutputPreview extends StatelessWidget {
               Wrap(
                 spacing: 12,
                 runSpacing: 8,
-                children: [for (final key in essentialKeys) totalLine(key)],
+                children: [
+                  for (final key in essentialKeys)
+                    totalLine(key, headline: invoice && key == primaryKey),
+                ],
               ),
               const SizedBox(height: 12),
             ],
@@ -1404,13 +1451,16 @@ class OutputPreview extends StatelessWidget {
                       ? TextDirection.rtl
                       : TextDirection.ltr,
                   child: DataTable(
-                    columnSpacing: 16,
-                    headingRowColor: kind == 'CUSTOMER_INVOICE'
+                    columnSpacing: invoice ? 8 : 16,
+                    horizontalMargin: invoice ? 10 : 24,
+                    headingRowColor: invoice
                         ? const WidgetStatePropertyAll(
                             KarvaanDesign.primarySurface,
                           )
                         : null,
-                    headingRowHeight: 72 * MediaQuery.textScalerOf(c).scale(1),
+                    headingRowHeight:
+                        (invoice ? (rtlInvoice ? 64 : 100) : 72) *
+                        MediaQuery.textScalerOf(c).scale(1),
                     dataRowMinHeight: 48,
                     dataRowMaxHeight: double.infinity,
                     columns: [
@@ -1423,7 +1473,16 @@ class OutputPreview extends StatelessWidget {
                               f['value_type'] == 'INTEGER',
                           label: SizedBox(
                             width: columnWidth(f),
-                            child: BilingualOwnedCaption(f['label'] as String),
+                            child: invoice
+                                ? BilingualText(
+                                    invoiceLabel(
+                                      f['field_key'] as String,
+                                      ownedMessage(f['label']),
+                                    ),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  )
+                                : BilingualOwnedCaption(f['label'] as String),
                           ),
                         ),
                     ],
