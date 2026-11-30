@@ -1,3 +1,6 @@
+import 'package:carrier_records/app/bilingual.dart';
+import 'package:carrier_records/app/karvaan_components.dart';
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -200,7 +203,8 @@ class _TripOperationDialogState extends State<TripOperationDialog> {
       child: PopScope(
         canPop: !posting,
         child: AlertDialog(
-          title: Text(widget.action.label),
+          scrollable: true,
+          title: BilingualOwnedText(widget.action.label),
           content: SizedBox(
             width: 560,
             child: SingleChildScrollView(
@@ -208,16 +212,24 @@ class _TripOperationDialogState extends State<TripOperationDialog> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '${widget.trip['trip_number']} · ${widget.trip['state']}',
+                  BilingualText(
+                    L10n.labelValuescd55a9.withValues([
+                      widget.trip['trip_number'],
+                      widget.trip['state'],
+                    ]),
                   ),
                   if (widget.action.dateField != null)
                     TextField(
                       key: const Key('operation-date'),
                       controller: date,
                       enabled: !busy,
-                      decoration: const InputDecoration(
-                        labelText: LifecycleStrings.date,
+                      decoration: bilingualDecoration(
+                        context,
+                        InputDecoration(
+                          label: BilingualCaption(
+                            L10n.actualBusinessDateYYYYMMDD,
+                          ),
+                        ),
                       ),
                       onChanged: (_) => setState(() {
                         reviewed = false;
@@ -230,8 +242,13 @@ class _TripOperationDialogState extends State<TripOperationDialog> {
                     controller: reason,
                     enabled: !busy,
                     maxLength: 500,
-                    decoration: const InputDecoration(
-                      labelText: LifecycleStrings.reason,
+                    decoration: bilingualDecoration(
+                      context,
+                      InputDecoration(
+                        label: BilingualCaption(
+                          L10n.reasonForRecordingOrCorrectingThisOperation,
+                        ),
+                      ),
                     ),
                     onChanged: (_) => setState(() {}),
                   ),
@@ -241,53 +258,87 @@ class _TripOperationDialogState extends State<TripOperationDialog> {
                       controller: notes,
                       enabled: !busy,
                       maxLength: 2000,
-                      decoration: InputDecoration(
-                        labelText: TripStrings.labels['notes'],
+                      decoration: bilingualDecoration(
+                        context,
+                        InputDecoration(
+                          label: BilingualOwnedCaption(
+                            TripStrings.labels['notes'],
+                          ),
+                        ),
                       ),
                     ),
-                  const Text(LifecycleStrings.independent),
+                  const BilingualText(
+                    L10n.operationalCompletionAndFinancialSettlementAreIndependentArrivalCreates,
+                  ),
                   if (widget.action == TripAction.correctDispatch ||
                       widget.action == TripAction.correctArrival)
-                    const Text(LifecycleStrings.correction),
-                  if (widget.action == TripAction.cancelConsignment)
-                    const Text(LifecycleStrings.cancelled),
-                  if (widget.action == TripAction.dispatch) ...[
-                    const Text(
-                      'Enter an actual date and reason, review dispatch earnings, then acknowledge the reviewed amounts to enable confirmation.',
+                    const BilingualText(
+                      L10n.confirmedFareChangesAndDependentFinancialCorrectionsNeedThe,
                     ),
-                    const Text(LifecycleStrings.recognition),
+                  if (widget.action == TripAction.cancelConsignment)
+                    const BilingualText(
+                      L10n.cancelledConsignmentsStayOnTheTripAndAreNot,
+                    ),
+                  if (widget.action == TripAction.dispatch) ...[
+                    const BilingualText(
+                      L10n.enterAnActualDateAndReasonReviewDispatchEarnings,
+                    ),
+                    const BilingualText(
+                      L10n.dispatchRecognizesCustomerDebtOwnerFareShareAndBrokerage,
+                    ),
                     for (final k in [
                       'customer_charge',
                       'commission',
                       'owner_entitlement',
                     ])
-                      Text(
-                        '${TripStrings.labels[k]}: PKR ${(widget.trip['totals'] as Map)[k]}',
+                      BilingualText(
+                        moneyLabel([
+                          ownedMessage(TripStrings.labels[k]),
+                          (widget.trip['totals'] as Map)[k],
+                        ]),
                       ),
                     TextButton(
                       onPressed: busy || !inputsValid ? null : reviewDispatch,
-                      child: const Text(LifecycleStrings.dispatchReview),
+                      child: const BilingualCaption(
+                        L10n.reviewDispatchEarnings,
+                      ),
                     ),
                     if (warning != null) ...[
                       if (warning!['requires_confirmation'] == true) ...[
-                        const Text(TripStrings.overlap),
+                        const BilingualText(
+                          L10n.anotherDispatchedJourneyUsesThisVehicleReviewAndConfirm,
+                        ),
                         for (final t in warning!['visible_trips'] as List)
-                          Text('${t['trip_number']} · ${t['dispatch_date']}'),
+                          BilingualText(
+                            L10n.labelValuescd55a9.withValues([
+                              t['trip_number'],
+                              t['dispatch_date'],
+                            ]),
+                          ),
                         if (warning!['restricted_conflict'] == true)
-                          const Text(TripStrings.restricted),
+                          const BilingualText(
+                            L10n.anActiveJourneyOutsideYourOfficeScopeAlsoUses,
+                          ),
                         CheckboxListTile(
                           value: overlapApproved,
                           onChanged: busy
                               ? null
                               : (v) => setState(() => overlapApproved = v!),
-                          title: const Text(TripStrings.confirmOverlap),
+                          title: const BilingualText(
+                            L10n.iReviewedThisVehicleOverlap,
+                          ),
                         ),
                         TextField(
                           controller: overlapReason,
                           enabled: !busy,
                           maxLength: 500,
-                          decoration: const InputDecoration(
-                            labelText: TripStrings.reviewReason,
+                          decoration: bilingualDecoration(
+                            context,
+                            InputDecoration(
+                              label: BilingualCaption(
+                                L10n.reasonForAllowingTheOverlap,
+                              ),
+                            ),
                           ),
                           onChanged: (_) => setState(() {}),
                         ),
@@ -297,16 +348,18 @@ class _TripOperationDialogState extends State<TripOperationDialog> {
                         onChanged: busy
                             ? null
                             : (v) => setState(() => reviewed = v!),
-                        title: const Text(LifecycleStrings.reviewed),
+                        title: const BilingualText(
+                          L10n.iReviewedTheActualDateAndTheFareBrokerage,
+                        ),
                       ),
                     ],
                   ],
-                  if (error != null) Text(error!),
+                  if (error != null) BilingualOwnedText(error!),
                   if (busy) ...[
-                    Text(
-                      posting
-                          ? LifecycleStrings.pending
-                          : 'Checking the dispatch review...',
+                    BilingualText(
+                      (posting
+                          ? L10n.waitingForTheServerTransactionToCommit
+                          : L10n.checkingTheDispatchReview),
                     ),
                     const LinearProgressIndicator(),
                   ],
@@ -317,7 +370,7 @@ class _TripOperationDialogState extends State<TripOperationDialog> {
           actions: [
             TextButton(
               onPressed: posting ? null : dismiss,
-              child: const Text(TripStrings.cancel),
+              child: const BilingualCaption(L10n.cancel),
             ),
             FilledButton(
               onPressed:
@@ -331,7 +384,7 @@ class _TripOperationDialogState extends State<TripOperationDialog> {
                                       overlapReason.text.trim().isEmpty))))
                   ? null
                   : submit,
-              child: const Text(LifecycleStrings.confirm),
+              child: const BilingualCaption(L10n.confirmOperation),
             ),
           ],
         ),
@@ -341,11 +394,96 @@ class _TripOperationDialogState extends State<TripOperationDialog> {
 }
 
 class TripHistory extends StatefulWidget {
-  const TripHistory({super.key, required this.repository, required this.id});
+  const TripHistory({
+    super.key,
+    required this.repository,
+    required this.id,
+    this.embedded = false,
+  });
+  final bool embedded;
   final TripRepository repository;
   final String id;
   @override
   State<TripHistory> createState() => _TripHistoryState();
+}
+
+/// Internal audit fields that carry no meaning for staff; never rendered.
+const _historyHiddenFields = {'version', 'totals'};
+
+/// Human action label for the history feed. Known backend action names resolve
+/// through the catalogue; raw SCREAMING_CASE codes are prettified instead of
+/// being shown verbatim.
+Bilingual _historyActionLabel(Object? action) {
+  final resolved = ownedMessage(action);
+  if (resolved.key != 'unresolved.presentation') return resolved;
+  return Bilingual.data(_prettifyKey(action.toString()));
+}
+
+String _prettifyKey(String key) => key
+    .replaceAll('_', ' ')
+    .toLowerCase()
+    .split(' ')
+    .map((w) => w.isEmpty ? w : w[0].toUpperCase() + w.substring(1))
+    .join(' ');
+
+/// Human field label for the history feed. Raw internal field names never
+/// reach the UI; unknown fields fall back to a prettified label.
+Bilingual _historyFieldLabel(String key) => switch (key) {
+  'dispatch_date' => L10n.historyFieldDispatchDate,
+  'arrival_date' => L10n.historyFieldArrivalDate,
+  'planned_dispatch_date' => L10n.historyFieldPlannedDate,
+  'state' => L10n.historyFieldStatus,
+  'load_kind' => L10n.historyFieldLoad,
+  'car_count' => L10n.historyFieldCars,
+  'driver_name' => L10n.historyFieldDriver,
+  'notes' => L10n.historyFieldNotes,
+  _ => Bilingual.data(_prettifyKey(key)),
+};
+
+/// Keys whose value actually changed in a history event, excluding the
+/// hidden internal fields.
+List<String> _historyChangedKeys(Map<String, dynamic> h) => [
+  for (final k in (h['after'] as Map).keys)
+    if ((h['before'] as Map)[k] != (h['after'] as Map)[k] &&
+        !_historyHiddenFields.contains(k))
+      k as String,
+];
+
+/// Timeline dot kind for a history action (plan §5.4 colors).
+TimelineKind _historyKind(Object? action) {
+  final a = (action ?? '').toString().toUpperCase();
+  if (a.contains('CREATE')) return TimelineKind.create;
+  if (a.contains('DISPATCH') || a.contains('ARRIV')) {
+    return TimelineKind.dispatch;
+  }
+  if (const [
+    'PAYMENT',
+    'CHARGE',
+    'COMMISSION',
+    'SETTLEMENT',
+    'RECEIPT',
+    'REFUND',
+    'ALLOCATION',
+    'CREDIT',
+    'EXPENSE',
+  ].any(a.contains)) {
+    return TimelineKind.money;
+  }
+  return TimelineKind.edit;
+}
+
+/// Human value for the history feed: state/load codes become their labels,
+/// timestamps become short date-times, nulls become "None".
+Object _historyFieldValue(String key, Object? value) {
+  if (value == null) return ownedMessage(TripStrings.none);
+  final text = value.toString();
+  return switch (key) {
+    'state' => tripStateLabel(text),
+    'load_kind' => loadKindLabel(text),
+    _ when RegExp(r'^[0-9]{4}-[0-9]{2}-[0-9]{2}T').hasMatch(text) =>
+      displayTimestamp(text),
+    _ => text,
+  };
 }
 
 class _TripHistoryState extends State<TripHistory> {
@@ -365,59 +503,79 @@ class _TripHistoryState extends State<TripHistory> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text(LifecycleStrings.history)),
-    body: FutureBuilder<List<Map<String, dynamic>>>(
+  Widget build(BuildContext context) {
+    final content = FutureBuilder<List<Map<String, dynamic>>>(
       future: rows,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return Center(child: Text(tripError(snapshot.error!)));
+          return Center(child: BilingualOwnedText(tripError(snapshot.error!)));
         }
         if (!snapshot.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
         final history = snapshot.data!;
-        return ListView(
-          padding: const EdgeInsets.all(16),
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (history.isEmpty) const Text(LifecycleStrings.emptyHistory),
-            for (final h in history)
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${h['action']} · ${h['actor_name']} · ${h['recorded_at']}',
-                      ),
-                      Text('${h['reason'] ?? ''}'),
-                      for (final k in (h['after'] as Map).keys)
-                        if ((h['before'] as Map)[k] != (h['after'] as Map)[k])
-                          Text(
-                            '$k: ${LifecycleStrings.before} ${(h['before'] as Map)[k] ?? ''} → ${LifecycleStrings.after} ${(h['after'] as Map)[k]}',
+            if (history.isEmpty)
+              const BilingualText(L10n.noRecordedHistoryInThisScope),
+            if (history.isNotEmpty)
+              TimelineFeed(
+                entries: [
+                  for (final h in history)
+                    TimelineEntry(
+                      kind: _historyKind(h['action']),
+                      title: _historyActionLabel(h['action']),
+                      actor: (h['actor_name'] ?? '').toString(),
+                      timestamp: displayTimestamp(h['recorded_at']),
+                      note: (h['reason'] ?? '').toString().isNotEmpty
+                          ? Bilingual.data((h['reason'] ?? '').toString())
+                          : _historyChangedKeys(h).isEmpty
+                          ? L10n.historyNoChanges
+                          : null,
+                      details: [
+                        for (final k in _historyChangedKeys(h))
+                          BilingualText(
+                            L10n.labelValuesbeea2b.withValues([
+                              _historyFieldLabel(k),
+                              ownedMessage(LifecycleStrings.before),
+                              _historyFieldValue(k, (h['before'] as Map)[k]),
+                              ownedMessage(LifecycleStrings.after),
+                              _historyFieldValue(k, (h['after'] as Map)[k]),
+                            ]),
                           ),
-                    ],
-                  ),
-                ),
+                      ],
+                    ),
+                ],
               ),
-            Row(
-              children: [
-                TextButton(
-                  onPressed: offset == 0 ? null : () => reload(offset - 50),
-                  child: const Text(TripStrings.previous),
-                ),
-                TextButton(
-                  onPressed: history.length < 50
-                      ? null
-                      : () => reload(offset + 50),
-                  child: const Text(TripStrings.next),
-                ),
-              ],
-            ),
+            if (offset > 0 || history.length >= 50)
+              Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  TextButton(
+                    onPressed: offset == 0 ? null : () => reload(offset - 50),
+                    child: const BilingualCaption(L10n.previous),
+                  ),
+                  TextButton(
+                    onPressed: history.length < 50
+                        ? null
+                        : () => reload(offset + 50),
+                    child: const BilingualCaption(L10n.next),
+                  ),
+                ],
+              ),
           ],
         );
       },
-    ),
-  );
+    );
+    if (widget.embedded) return content;
+    return Scaffold(
+      appBar: AppBar(title: const BilingualText(L10n.history)),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: content,
+      ),
+    );
+  }
 }

@@ -1,9 +1,18 @@
+import 'package:carrier_records/app/bilingual.dart';
+
+import '../auth/local_candidate_policy.dart';
+
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
 import 'package:flutter/material.dart';
+
+import '../../app/karvaan_design.dart';
+import '../../app/karvaan_typography.dart';
+import '../../app/shell_header.dart';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 abstract interface class BackupCommands {
@@ -19,6 +28,11 @@ class BackupRepository implements BackupCommands {
       Map<String, dynamic>.from(await client.rpc('get_backup_status') as Map);
   @override
   Future<bool> manual() async {
+    if (karvaanLocalOnly) {
+      throw const FormatException(
+        'Administrator helper is disabled in this isolated candidate.',
+      );
+    }
     if (kIsWeb || !Platform.isWindows) {
       throw const FormatException(
         'Run backups on the configured administrator Windows PC.',
@@ -53,6 +67,8 @@ class BackupRepository implements BackupCommands {
   }
 }
 
+/// Summary-first: the screen's answer (run state + last verified success)
+/// leads at headline size; the remaining detail is disclosed in sections.
 class BackupSummary extends StatelessWidget {
   const BackupSummary({super.key, required this.status});
   final Map<String, dynamic> status;
@@ -61,49 +77,102 @@ class BackupSummary extends StatelessWidget {
     final schedule = (status['schedule'] as Map?) ?? {},
         metrics = (status['metrics'] as Map?) ?? {};
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          'Last verified backup success: ${status['last_verified_success_at'] ?? 'Never'} (UTC)',
+        BilingualText(
+          L10n.backupRunState.withValues([
+            backupOutcomeLabel(status['outcome']),
+          ]),
+          style: KarvaanTypography.textTheme.headlineSmall,
         ),
-        Text(
-          'Last attempt: ${status['last_attempt_at'] ?? 'Never'} | ${status['outcome']}',
+        const SizedBox(height: 4),
+        BilingualText(
+          status['last_verified_success_at'] == null
+              ? L10n.noVerifiedBackupYet
+              : L10n.lastVerifiedBackupSuccessUTC.withValues([
+                  displayTimestamp(status['last_verified_success_at']),
+                ]),
+          style: KarvaanTypography.textTheme.titleSmall,
         ),
-        if (status['stale'] == true)
-          const Text(
-            'Backup is stale or has never succeeded. Run the administrator helper when the PC is online.',
+        const SizedBox(height: 16),
+        KarvaanSection(
+          title: L10n.backupStatus,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              BilingualText(
+                status['last_attempt_at'] == null
+                    ? L10n.noBackupAttemptYet
+                    : L10n.lastAttempt.withValues([
+                        displayTimestamp(status['last_attempt_at']),
+                        backupOutcomeLabel(status['outcome']),
+                      ]),
+              ),
+              if (status['stale'] == true)
+                const BilingualText(
+                  L10n.backupIsStaleOrHasNeverSucceededRunThe,
+                ),
+              if (status['outcome'] == 'FAILED')
+                BilingualText(
+                  L10n.backupFailed.withValues([
+                    status['safe_error_code'] ??
+                        'Review the administrator helper status.',
+                  ]),
+                ),
+              if (status['interrupted'] == true)
+                const BilingualText(L10n.theLastRunMayHaveBeenInterruptedItHas),
+              BilingualText(
+                L10n.pendingReceiptCopies.withValues([
+                  status['pending_receipt_count'] ?? 0,
+                ]),
+              ),
+              if (status['quota_level'] != 'NORMAL')
+                BilingualText(
+                  L10n.freeTierUsageWarningReviewProviderQuotasAndBackup
+                      .withValues([status['quota_level']]),
+                ),
+              if ((status['incomplete_traffic_attempts'] as int? ?? 0) > 0)
+                BilingualText(
+                  L10n.trafficForInterruptedOrIncompleteAttemptsMayBeMissing
+                      .withValues([status['incomplete_traffic_attempts']]),
+                ),
+            ],
           ),
-        if (status['outcome'] == 'FAILED')
-          Text(
-            'Backup failed: ${status['safe_error_code'] ?? 'Review the administrator helper status.'}',
-          ),
-        if (status['interrupted'] == true)
-          const Text(
-            'The last run may have been interrupted. It has no verified success.',
-          ),
-        Text('Pending receipt copies: ${status['pending_receipt_count'] ?? 0}'),
-        Text(
-          schedule['active'] == true
-              ? 'Daily schedule verified: ${schedule['daily_time']} | ${schedule['time_zone']}. Runs during the administrator Windows session; catches up when available.'
-              : 'No active schedule has been verified. Configure the separate Windows helper.',
         ),
-        Text(
-          'Estimated backup traffic this month: ${status['backup_traffic_monthly_bytes'] ?? '0'} bytes. Database: ${metrics['database_bytes'] ?? 'unknown'} bytes. Files: ${metrics['storage_bytes'] ?? 'unknown'} bytes.',
+        KarvaanSection(
+          title: L10n.backupSchedule,
+          child: BilingualText(
+            (schedule['active'] == true
+                ? L10n.dailyScheduleVerifiedRunsDuringTheAdministratorWindowsSession
+                      .withValues([
+                        schedule['daily_time'],
+                        schedule['time_zone'],
+                      ])
+                : L10n.noActiveScheduleHasBeenVerifiedConfigureTheSeparate),
+          ),
         ),
-        if (status['quota_level'] != 'NORMAL')
-          Text(
-            'Free-tier usage warning: ${status['quota_level']}. Review provider quotas and backup/export options.',
+        KarvaanSection(
+          title: L10n.backupTraffic,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              BilingualText(
+                L10n.estimatedBackupTrafficThisMonthBytesDatabaseBytesFiles
+                    .withValues([
+                      status['backup_traffic_monthly_bytes'] ?? '0',
+                      metrics['database_bytes'] ?? 'unknown',
+                      metrics['storage_bytes'] ?? 'unknown',
+                    ]),
+              ),
+              if (status['other_traffic_known'] != true)
+                const BilingualText(
+                  L10n.otherApplicationProviderTrafficIsNotMeasuredHereCheck,
+                ),
+            ],
           ),
-        if ((status['incomplete_traffic_attempts'] as int? ?? 0) > 0)
-          Text(
-            'Traffic for ${status['incomplete_traffic_attempts']} interrupted or incomplete attempts may be missing. Check provider usage.',
-          ),
-        if (status['other_traffic_known'] != true)
-          const Text(
-            'Other application/provider traffic is not measured here. Check provider usage; the backup estimate excludes protocol overhead.',
-          ),
-        const Text(
-          'Copy encrypted database archives AND receipt object backups off this PC. Keep the recovery key and its passphrase separately. Archive creation does not verify restoration; complete the restoration rehearsal before production use.',
+        ),
+        const BilingualText(
+          L10n.copyEncryptedDatabaseArchivesANDReceiptObjectBackupsOff,
         ),
       ],
     );
@@ -125,20 +194,19 @@ class _BackupStatusPanelState extends State<BackupStatusPanel> {
     status = widget.commands.status();
   }
 
+  // BackupSummary already groups itself in cards; the panel only pads.
   @override
   Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>>(
     future: status,
-    builder: (_, snap) => Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: snap.hasData
-            ? BackupSummary(status: snap.data!)
-            : Text(
-                snap.hasError
-                    ? 'Backup status unavailable. Check the administrator helper and connection.'
-                    : 'Loading backup status...',
-              ),
-      ),
+    builder: (_, snap) => Padding(
+      padding: const EdgeInsets.all(12),
+      child: snap.hasData
+          ? BackupSummary(status: snap.data!)
+          : BilingualText(
+              (snap.hasError
+                  ? L10n.backupStatusUnavailableCheckTheAdministratorHelperAndConnection
+                  : L10n.loadingBackupStatus),
+            ),
     ),
   );
 }
@@ -210,31 +278,62 @@ class _BackupWorkspaceState extends State<BackupWorkspace> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Administrator backups')),
-    body: ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        if (busy) const LinearProgressIndicator(),
-        if (message != null) Text(message!),
-        if (status != null) BackupSummary(status: status!),
-        Wrap(
-          spacing: 8,
-          children: [
-            FilledButton(
-              onPressed: busy ? null : manual,
-              child: const Text('Run manual Windows backup'),
+  Widget build(BuildContext context) => ShellHeader(
+    // Title lives in the shell's single header row (header compaction).
+    title: L10n.administratorBackups,
+    child: Scaffold(
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        children: [
+          if (busy) const LinearProgressIndicator(),
+          if (message != null) BilingualOwnedText(message!),
+          if (status != null) BackupSummary(status: status!),
+          if (karvaanLocalOnly)
+            const BilingualText(
+              L10n.administratorHelperIsDisabledInThisIsolatedCandidate,
+            )
+          else if (kIsWeb || !Platform.isWindows)
+            const BilingualText(
+              L10n.runBackupsOnTheConfiguredAdministratorWindowsPC,
             ),
-            TextButton(
-              onPressed: busy ? null : load,
-              child: const Text('Refresh verified status'),
+          KarvaanSection(
+            title: L10n.manualBackup,
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                // Disabled here for a named reason, never silently: the
+                // stacked caption above names it, and the tooltip repeats it
+                // in both languages for hover and focus users.
+                Tooltip(
+                  message:
+                      (karvaanLocalOnly
+                              ? L10n.administratorHelperIsDisabledInThisIsolatedCandidate
+                              : L10n.runBackupsOnTheConfiguredAdministratorWindowsPC)
+                          .inline,
+                  child: FilledButton(
+                    onPressed:
+                        busy ||
+                            karvaanLocalOnly ||
+                            kIsWeb ||
+                            !Platform.isWindows
+                        ? null
+                        : manual,
+                    child: const BilingualCaption(L10n.runManualWindowsBackup),
+                  ),
+                ),
+                TextButton(
+                  onPressed: busy ? null : load,
+                  child: const BilingualCaption(L10n.refreshVerifiedStatus),
+                ),
+              ],
             ),
-          ],
-        ),
-        const Text(
-          'Privileged credentials and encryption keys are configured in the separate trusted helper, outside the staff app. No schedule is installed by this screen.',
-        ),
-      ],
+          ),
+          const BilingualText(
+            L10n.privilegedCredentialsAndEncryptionKeysAreConfiguredInThe,
+          ),
+        ],
+      ),
     ),
   );
 }

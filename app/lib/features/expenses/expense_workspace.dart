@@ -1,7 +1,15 @@
+import 'package:carrier_records/app/karvaan_choice_field.dart';
+import 'package:carrier_records/app/bilingual.dart';
 import 'package:flutter/material.dart';
+
+import '../../app/karvaan_components.dart';
+import '../../app/karvaan_design.dart';
+import '../../app/shell_header.dart';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/domain/record_context.dart';
+import '../../core/domain/money.dart';
 import '../masters/master_repository.dart';
 import '../trips/trip_repository.dart';
 import '../finance/financial_repository.dart';
@@ -24,9 +32,98 @@ Future<MasterRecord?> chooseExpenseMaster(
   ExpenseGuard guard,
 ) async {
   return showDialog<MasterRecord>(
+    animationStyle: AnimationStyle.noAnimation,
     context: context,
     builder: (_) => guard(_MasterPicker(repo: repo, kind: kind)),
   );
+}
+
+/// Client-side record of which master records and trips staff picked in this
+/// session, so the searchable pickers lead with the most-used items first.
+/// Presentation only: ids and pick counts live in memory for the app session;
+/// the server order is otherwise untouched and no extra request is made.
+abstract final class PickerUsage {
+  static const int promotedLimit = 5;
+  static final Map<String, int> _masters = {}; // '<kind-code>:<record-id>'
+  static final Map<String, int> _trips = {}; // trip id
+
+  static void pickedMaster(MasterKind kind, String id) {
+    final key = '${kind.code}:$id';
+    _masters[key] = (_masters[key] ?? 0) + 1;
+  }
+
+  static void pickedTrip(String id) {
+    _trips[id] = (_trips[id] ?? 0) + 1;
+  }
+
+  static int _count(Map<String, int> table, String key) => table[key] ?? 0;
+
+  /// Reorders [rows] in place-order: the most-used picks (count descending,
+  /// capped at [promotedLimit]) first, then everything else in server order.
+  /// Returns the reordered list and how many leading rows were promoted.
+  static ({List<MasterRecord> rows, int promoted}) promoteMasters(
+    MasterKind kind,
+    List<MasterRecord> rows,
+  ) {
+    final used =
+        rows.where((r) => _count(_masters, '${kind.code}:${r.id}') > 0).toList()
+          ..sort(
+            (a, b) => _count(
+              _masters,
+              '${kind.code}:${b.id}',
+            ).compareTo(_count(_masters, '${kind.code}:${a.id}')),
+          );
+    final promoted = used.take(promotedLimit).toList();
+    final ids = promoted.map((r) => r.id).toSet();
+    return (
+      rows: [...promoted, ...rows.where((r) => !ids.contains(r.id))],
+      promoted: promoted.length,
+    );
+  }
+
+  static ({List<Map<String, dynamic>> rows, int promoted}) promoteTrips(
+    List<Map<String, dynamic>> rows,
+  ) {
+    final used = rows.where((t) => _count(_trips, '${t['id']}') > 0).toList()
+      ..sort(
+        (a, b) => _count(
+          _trips,
+          '${b['id']}',
+        ).compareTo(_count(_trips, '${a['id']}')),
+      );
+    final promoted = used.take(promotedLimit).toList();
+    final ids = promoted.map((t) => '${t['id']}').toSet();
+    return (
+      rows: [...promoted, ...rows.where((t) => !ids.contains('${t['id']}'))],
+      promoted: promoted.length,
+    );
+  }
+}
+
+/// Status chip for an expense list row. Active expenses use the money green;
+/// voided or replaced (historical) rows are neutral. Mirrors TripStatusBadge.
+class ExpenseStatusChip extends StatelessWidget {
+  const ExpenseStatusChip({super.key, required this.effective});
+  final bool effective;
+  @override
+  Widget build(BuildContext context) {
+    final (foreground, background) = effective
+        ? (KarvaanDesign.money, KarvaanDesign.moneySurface)
+        : (KarvaanDesign.secondary, KarvaanDesign.background);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: BilingualText(
+          effective ? L10n.expenseActive : L10n.expenseHistorical,
+          style: TextStyle(color: foreground),
+        ),
+      ),
+    );
+  }
 }
 
 class _MasterPicker extends StatefulWidget {
@@ -41,6 +138,7 @@ class _MasterPickerState extends State<_MasterPicker> {
   final search = TextEditingController();
   List<MasterRecord> rows = [];
   int offset = 0;
+  int promoted = 0;
   String? error;
   bool busy = false;
   @override
@@ -63,7 +161,16 @@ class _MasterPickerState extends State<_MasterPicker> {
         search: search.text,
         offset: offset,
       );
-      if (mounted) setState(() => rows = r.where((x) => !x.archived).toList());
+      final promotedResult = PickerUsage.promoteMasters(
+        widget.kind,
+        r.where((x) => !x.archived).toList(),
+      );
+      if (mounted) {
+        setState(() {
+          rows = promotedResult.rows;
+          promoted = promotedResult.promoted;
+        });
+      }
     } catch (e) {
       if (mounted) setState(() => error = expenseError(e));
     } finally {
@@ -71,9 +178,18 @@ class _MasterPickerState extends State<_MasterPicker> {
     }
   }
 
+  void select(MasterRecord row) {
+    PickerUsage.pickedMaster(widget.kind, row.id);
+    Navigator.pop(context, row);
+  }
+
+  Widget tile(MasterRecord row) =>
+      BilingualListTile(title: Text(row.label), onTap: () => select(row));
+
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.kind.label),
+    scrollable: true,
+    title: BilingualOwnedText(widget.kind.label),
     content: SizedBox(
       width: 500,
       height: 400,
@@ -81,26 +197,47 @@ class _MasterPickerState extends State<_MasterPicker> {
         children: [
           TextField(
             controller: search,
-            decoration: const InputDecoration(labelText: 'Search records'),
+            decoration: bilingualDecoration(
+              context,
+              InputDecoration(label: BilingualCaption(L10n.searchRecords)),
+            ),
             onSubmitted: (_) {
               offset = 0;
               load();
             },
           ),
           if (busy) const LinearProgressIndicator(),
-          if (error != null) Text(error!),
+          if (error != null) BilingualOwnedText(error!),
           Expanded(
-            child: ListView(
-              children: [
-                for (final row in rows)
-                  ListTile(
-                    title: Text(row.label),
-                    onTap: () => Navigator.pop(context, row),
+            child: rows.isEmpty && !busy && error == null
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const BilingualText(L10n.noRecordsFound),
+                      TextButton(
+                        onPressed: () {
+                          search.clear();
+                          offset = 0;
+                          load();
+                        },
+                        child: const BilingualCaption(L10n.clearSearch),
+                      ),
+                    ],
+                  )
+                : ListView(
+                    children: [
+                      if (promoted > 0) const BilingualCaption(L10n.mostUsed),
+                      for (final row in rows.take(promoted)) tile(row),
+                      if (promoted > 0 && rows.length > promoted)
+                        const Divider(),
+                      for (final row in rows.skip(promoted)) tile(row),
+                    ],
                   ),
-              ],
-            ),
           ),
-          Row(
+          // Wrap: bilingual buttons overflow a fixed Row at 200%.
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
             children: [
               TextButton(
                 onPressed: busy || offset == 0
@@ -109,7 +246,7 @@ class _MasterPickerState extends State<_MasterPicker> {
                         offset -= 50;
                         load();
                       },
-                child: const Text('Previous'),
+                child: const BilingualCaption(L10n.previous),
               ),
               TextButton(
                 onPressed: busy || rows.length < 50
@@ -118,7 +255,7 @@ class _MasterPickerState extends State<_MasterPicker> {
                         offset += 50;
                         load();
                       },
-                child: const Text('Next'),
+                child: const BilingualCaption(L10n.next),
               ),
             ],
           ),
@@ -159,6 +296,10 @@ class _ExpenseWorkspaceState extends State<ExpenseWorkspace> {
   int offset = 0;
   bool busy = false;
   String? error;
+
+  /// Register sort (reports pass): page-local, over the loaded rows.
+  int? _expenseSortColumn;
+  bool _expenseSortAscending = true;
   @override
   void initState() {
     super.initState();
@@ -185,6 +326,254 @@ class _ExpenseWorkspaceState extends State<ExpenseWorkspace> {
     if (mounted) await load();
   }
 
+  Widget newEntry() => ExpenseEntry(
+    expenses: widget.expenses,
+    finance: widget.finance,
+    trips: widget.trips,
+    masters: widget.masters,
+    offices: widget.offices,
+    guard: widget.guard,
+    picker: widget.picker,
+  );
+
+  /// Sum of the amounts shown on the current page, formatted for display.
+  /// A page subtotal, never an authoritative ledger total; hidden when any
+  /// shown row cannot be parsed.
+  String? pageTotal() {
+    try {
+      final paisa = AllocationTotals.sum([
+        for (final r in rows) r['amount'] as String,
+      ]);
+      return displayMoney(Money.fromExactPaisa(paisa));
+    } on FormatException {
+      return null;
+    } on RangeError {
+      return null;
+    }
+  }
+
+  /// Summary-first totals strip: the page subtotal figure leads with its
+  /// caption beneath, followed by the records/page count as metadata.
+  Widget totalsStrip() {
+    final total = pageTotal();
+    final page = offset ~/ 50 + 1;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Wrap(
+          spacing: 24,
+          runSpacing: 12,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (total != null)
+              KarvaanMetric(
+                label: L10n.pageExpensesTotal,
+                formattedValue: total,
+                hero: true,
+              ),
+            BilingualText(
+              L10n.recordsPage.withValues([
+                displayCount(rows.length),
+                displayCount(page),
+              ]),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: KarvaanDesign.secondary),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// One expense as a card (narrow layouts). The wide table renders the
+  /// same rows; both share the settle/receipt actions.
+  Widget _expenseCard(Map<String, dynamic> row) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: BilingualText(
+                  L10n.labelValuesfb62fe.withValues([
+                    row['expense_date'],
+                    row['trip_id'] == null
+                        ? L10n.standaloneMaintenance
+                        : L10n.tripCost,
+                  ]),
+                ),
+              ),
+              ExpenseStatusChip(effective: row['effective'] != false),
+            ],
+          ),
+          KarvaanAmount(
+            label: ownedMessage('Expense amount (PKR)'),
+            value: row['amount'] as String,
+          ),
+          Text((row['notes']).toString()),
+          BilingualOwnedText(row['funding_source']),
+          if (row['effective'] == false)
+            const BilingualText(
+              L10n.historicalExpenseVoidedOrReplacedExcludedFromCurrentCosts,
+            ),
+          if (row['replaces_expense_id'] != null)
+            BilingualText(
+              L10n.replacesOriginalExpense.withValues([
+                row['replaces_expense_id'],
+                row['correction_reason'],
+              ]),
+            ),
+          Wrap(
+            spacing: 8,
+            children: [
+              TextButton(
+                onPressed: busy
+                    ? null
+                    : () => open(
+                        ExpenseSettlement(
+                          expense: row,
+                          expenses: widget.expenses,
+                          finance: widget.finance,
+                          masters: widget.masters,
+                          guard: widget.guard,
+                        ),
+                      ),
+                child: const BilingualCaption(L10n.claimsReimburseRecover),
+              ),
+              TextButton(
+                onPressed: busy ? null : () => receipt(row),
+                child: const BilingualCaption(L10n.privateReceipt),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+
+  /// Table-first rendering for wide layouts (plan §5.6): date, scope,
+  /// funding, amount and status, with the same actions as the cards. The
+  /// list payload carries no category name, so none is invented.
+  /// Register pattern (reports pass): the expenses table sorts by the
+  /// columns its rows actually carry — date, scope, funding source,
+  /// amount (exact paisa), status. Sorting is page-local.
+  Widget _expensesTable() {
+    String field(Map<String, dynamic> r, String key) =>
+        (r[key] ?? '').toString();
+    int moneyCompare(Object? a, Object? b) {
+      try {
+        return LedgerAmount.fromJson(a ?? '0.00').paisa
+            .compareTo(LedgerAmount.fromJson(b ?? '0.00').paisa);
+      } on FormatException {
+        return (a ?? '').toString().compareTo((b ?? '').toString());
+      }
+    }
+
+    int compare(Map<String, dynamic> a, Map<String, dynamic> b, int column) =>
+        switch (column) {
+          0 => field(a, 'expense_date').compareTo(field(b, 'expense_date')),
+          1 => (a['trip_id'] == null ? 0 : 1).compareTo(
+            b['trip_id'] == null ? 0 : 1,
+          ),
+          2 => field(a, 'funding_source').compareTo(field(b, 'funding_source')),
+          3 => moneyCompare(a['amount'], b['amount']),
+          _ => ((a['effective'] != false) ? 1 : 0).compareTo(
+            (b['effective'] != false) ? 1 : 0,
+          ),
+        };
+    final sorted = List.of(rows);
+    final sortColumn = _expenseSortColumn;
+    if (sortColumn != null) {
+      sorted.sort((a, b) {
+        final order = compare(a, b, sortColumn);
+        return _expenseSortAscending ? order : -order;
+      });
+    }
+    void onSort(int column, bool ascending) => setState(() {
+      _expenseSortColumn = column;
+      _expenseSortAscending = ascending;
+    });
+    return KarvaanDataTable(
+      sortColumnIndex: sortColumn,
+      sortAscending: _expenseSortAscending,
+      columns: [
+        DataColumn(label: const BilingualText(L10n.dateLabel), onSort: onSort),
+        DataColumn(label: const BilingualText(L10n.scopeLabel), onSort: onSort),
+        DataColumn(
+          label: const BilingualText(L10n.fundingSource),
+          onSort: onSort,
+        ),
+        DataColumn(
+          label: const BilingualText(L10n.amountLabel),
+          numeric: true,
+          onSort: onSort,
+        ),
+        DataColumn(
+          label: const BilingualText(L10n.historyFieldStatus),
+          onSort: onSort,
+        ),
+        const DataColumn(label: BilingualText(L10n.claimsReimburseRecover)),
+      ],
+      rows: [
+        for (final row in sorted)
+          DataRow(
+            cells: [
+              DataCell(
+                Text(
+                  displayTimestamp(row['expense_date']),
+                  textDirection: TextDirection.ltr,
+                ),
+              ),
+              DataCell(
+                BilingualText(
+                  row['trip_id'] == null
+                      ? L10n.standaloneMaintenance
+                      : L10n.tripCost,
+                ),
+              ),
+              DataCell(BilingualOwnedText(row['funding_source'])),
+              DataCell(
+                Text(
+                  displayMoney(row['amount']),
+                  textDirection: TextDirection.ltr,
+                ),
+              ),
+              DataCell(ExpenseStatusChip(effective: row['effective'] != false)),
+              DataCell(
+                Wrap(
+                  spacing: 4,
+                  children: [
+                    TextButton(
+                      onPressed: busy
+                          ? null
+                          : () => open(
+                              ExpenseSettlement(
+                                expense: row,
+                                expenses: widget.expenses,
+                                finance: widget.finance,
+                                masters: widget.masters,
+                                guard: widget.guard,
+                              ),
+                            ),
+                      child: const BilingualCaption(
+                        L10n.claimsReimburseRecover,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: busy ? null : () => receipt(row),
+                      child: const BilingualCaption(L10n.privateReceipt),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+
   Future<void> receipt(Map<String, dynamic> row) async {
     setState(() => busy = true);
     try {
@@ -197,28 +586,34 @@ class _ExpenseWorkspaceState extends State<ExpenseWorkspace> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Receipt attached. Expense posting is unchanged.'),
+              content: BilingualText(
+                L10n.receiptAttachedExpensePostingIsUnchanged,
+              ),
             ),
           );
         }
       } else {
         await showDialog<void>(
+          animationStyle: AnimationStyle.noAnimation,
           context: context,
           builder: (_) => widget.guard(
             AlertDialog(
-              title: const Text('Private receipt'),
+              scrollable: true,
+              title: const BilingualText(L10n.privateReceipt),
               content: SizedBox(
                 width: 500,
                 child: bytes.length > 4 && bytes[0] == 37
-                    ? Text(
-                        'PDF receipt downloaded securely (${bytes.length} bytes).',
+                    ? BilingualText(
+                        L10n.pdfReceiptDownloadedSecurelyBytes.withValues([
+                          bytes.length,
+                        ]),
                       )
                     : Image.memory(bytes),
               ),
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(context),
-                  child: const Text('Close'),
+                  child: const BilingualCaption(L10n.close),
                 ),
               ],
             ),
@@ -237,148 +632,126 @@ class _ExpenseWorkspaceState extends State<ExpenseWorkspace> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Expenses and reimbursements'),
-      actions: [
-        IconButton(
+  Widget build(BuildContext context) => ShellHeader(
+    // Title + refresh live in the shell's single header row (header
+    // compaction); no stacked AppBar title block any more.
+    title: L10n.expensesAndReimbursements,
+    actions: [
+      ShellHeaderAction(
+        child: IconButton(
           onPressed: busy ? null : load,
           icon: const Icon(Icons.refresh),
         ),
-      ],
-    ),
-    body: ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const Text(
-          'Permitted office and trip expenses. Maintenance remains unlinked unless explicitly assigned to a trip.',
-        ),
-        if (busy) const LinearProgressIndicator(),
-        if (error != null) Text(error!),
-        FilledButton.icon(
-          onPressed: busy
-              ? null
-              : () => open(
-                  ExpenseEntry(
-                    expenses: widget.expenses,
-                    finance: widget.finance,
+      ),
+    ],
+    child: LayoutBuilder(
+      builder: (context, constraints) => Scaffold(
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          children: [
+            const BilingualText(
+              L10n.permittedOfficeAndTripExpensesMaintenanceRemainsUnlinkedUnless,
+            ),
+            if (busy) const LinearProgressIndicator(),
+            if (error != null) BilingualOwnedText(error!),
+            if (!busy && error == null && rows.isNotEmpty) totalsStrip(),
+            // One create action per state (handoff group 9): while the
+            // list is empty, the empty state below carries the action
+            // ("Record expense"); this header button serves the populated
+            // and loading states.
+            if (busy || error != null || rows.isNotEmpty)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: FilledButton.icon(
+                  onPressed: busy ? null : () => open(newEntry()),
+                  icon: const Icon(Icons.add),
+                  label: const BilingualText(L10n.newExpense),
+                ),
+              ),
+            if (widget.corrections != null)
+              TextButton(
+                onPressed: () => open(
+                  CorrectionWorkspace(
+                    commands: widget.corrections!,
                     trips: widget.trips,
-                    masters: widget.masters,
-                    offices: widget.offices,
                     guard: widget.guard,
-                    picker: widget.picker,
                   ),
                 ),
-          icon: const Icon(Icons.add),
-          label: const Text('New expense'),
-        ),
-        if (widget.corrections != null)
-          TextButton(
-            onPressed: () => open(
-              CorrectionWorkspace(
-                commands: widget.corrections!,
-                trips: widget.trips,
-                guard: widget.guard,
+                child: const BilingualCaption(L10n.correctionsAndHistory),
               ),
-            ),
-            child: const Text('Corrections and history'),
-          ),
-        if (widget.administrator)
-          TextButton(
-            onPressed: busy
-                ? null
-                : () async {
-                    setState(() => busy = true);
-                    try {
-                      final n = await widget.expenses.cleanup();
-                      if (mounted) {
-                        setState(
-                          () => error =
-                              'Removed $n abandoned uploads older than 24 hours. Referenced receipts are retained.',
-                        );
-                      }
-                    } catch (e) {
-                      if (mounted) {
-                        setState(
-                          () => error = 'Cleanup failed. Referenced receipts are retained.',
-                        );
-                      }
-                    } finally {
-                      if (mounted) setState(() => busy = false);
-                    }
-                  },
-            child: const Text('Clean abandoned receipt uploads'),
-          ),
-        for (final row in rows)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
+            if (widget.administrator)
+              TextButton(
+                onPressed: busy
+                    ? null
+                    : () async {
+                        setState(() => busy = true);
+                        try {
+                          final n = await widget.expenses.cleanup();
+                          if (mounted) {
+                            setState(
+                              () => error =
+                                  'Removed $n abandoned uploads older than 24 hours. Referenced receipts are retained.',
+                            );
+                          }
+                        } catch (e) {
+                          if (mounted) {
+                            setState(
+                              () => error = 'Cleanup failed. Referenced receipts are retained.',
+                            );
+                          }
+                        } finally {
+                          if (mounted) setState(() => busy = false);
+                        }
+                      },
+                child: const BilingualCaption(
+                  L10n.cleanAbandonedReceiptUploads,
+                ),
+              ),
+            if (!busy && error == null && rows.isEmpty)
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '${row['expense_date']} | PKR ${row['amount']} | ${row['trip_id'] == null ? 'Standalone maintenance' : 'Trip cost'}',
-                  ),
-                  Text('${row['notes']}'),
-                  Text('${row['funding_source']}'),
-                  if (row['effective'] == false)
-                    const Text(
-                      'Historical expense - voided or replaced; excluded from current costs.',
-                    ),
-                  if (row['replaces_expense_id'] != null)
-                    Text(
-                      'Replaces original expense ${row['replaces_expense_id']}. ${row['correction_reason']}',
-                    ),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      TextButton(
-                        onPressed: busy
-                            ? null
-                            : () => open(
-                                ExpenseSettlement(
-                                  expense: row,
-                                  expenses: widget.expenses,
-                                  finance: widget.finance,
-                                  masters: widget.masters,
-                                  guard: widget.guard,
-                                ),
-                              ),
-                        child: const Text('Claims / reimburse / recover'),
-                      ),
-                      TextButton(
-                        onPressed: busy ? null : () => receipt(row),
-                        child: const Text('Private receipt'),
-                      ),
-                    ],
+                  // Scope-specific empty wording, matching the registers
+                  // (GPT QA F05): the main list is scope-bound, unlike the
+                  // search pickers, which keep the generic line.
+                  const BilingualText(L10n.noExpensesInYourCurrentScope),
+                  TextButton(
+                    onPressed: busy ? null : () => open(newEntry()),
+                    child: const BilingualCaption(L10n.recordExpense),
                   ),
                 ],
               ),
-            ),
-          ),
-        Row(
-          children: [
-            TextButton(
-              onPressed: busy || offset == 0
-                  ? null
-                  : () {
-                      offset -= 50;
-                      load();
-                    },
-              child: const Text('Previous'),
-            ),
-            TextButton(
-              onPressed: busy || rows.length < 50
-                  ? null
-                  : () {
-                      offset += 50;
-                      load();
-                    },
-              child: const Text('Next'),
-            ),
+            if (constraints.maxWidth >= 768 && rows.isNotEmpty)
+              _expensesTable()
+            else
+              for (final row in rows) _expenseCard(row),
+            // Pagination hides when there is nothing to page through.
+            if (rows.isNotEmpty || offset > 0)
+              Row(
+                children: [
+                  TextButton(
+                    onPressed: busy || offset == 0
+                        ? null
+                        : () {
+                            offset -= 50;
+                            load();
+                          },
+                    child: const BilingualCaption(L10n.previous),
+                  ),
+                  TextButton(
+                    onPressed: busy || rows.length < 50
+                        ? null
+                        : () {
+                            offset += 50;
+                            load();
+                          },
+                    child: const BilingualCaption(L10n.next),
+                  ),
+                ],
+              ),
           ],
         ),
-      ],
+      ),
     ),
   );
 }
@@ -394,6 +767,7 @@ class ExpenseEntry extends StatefulWidget {
     required this.guard,
     this.picker,
     this.initialDraft,
+    this.initialTrip,
   });
   final ExpenseCommands expenses;
   final FinancialCommands finance;
@@ -402,7 +776,7 @@ class ExpenseEntry extends StatefulWidget {
   final List<Map<String, dynamic>> offices;
   final ExpenseGuard guard;
   final ReceiptPicker? picker;
-  final Map<String, dynamic>? initialDraft;
+  final Map<String, dynamic>? initialDraft, initialTrip;
   @override
   State<ExpenseEntry> createState() => _ExpenseEntryState();
 }
@@ -433,6 +807,25 @@ class _ExpenseEntryState extends State<ExpenseEntry> {
   void initState() {
     super.initState();
     office = widget.offices.firstOrNull?['id'] as String?;
+    final linked = widget.initialTrip;
+    if (linked != null) {
+      trip = linked;
+      owner = linked['owner_id'] as String?;
+      vehicle = MasterRecord({
+        'id': linked['vehicle_id'],
+        'registration': linked['registration'],
+        'current_owner_id': owner,
+      });
+      final assigned = widget.offices.where(
+        (o) =>
+            o['id'] == linked['origin_office_id'] ||
+            o['id'] == linked['destination_office_id'],
+      );
+      if (assigned.length == 1) office = assigned.single['id'] as String;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) reload();
+      });
+    }
     final d = widget.initialDraft;
     if (d != null) {
       final p = Map<String, dynamic>.from(d['payload'] as Map);
@@ -499,6 +892,7 @@ class _ExpenseEntryState extends State<ExpenseEntry> {
 
   Future<void> chooseTrip() async {
     final selected = await showDialog<Map<String, dynamic>>(
+      animationStyle: AnimationStyle.noAnimation,
       context: context,
       builder: (_) =>
           widget.guard(_TripPicker(repo: widget.trips, vehicle: vehicle!.id)),
@@ -694,172 +1088,309 @@ class _ExpenseEntryState extends State<ExpenseEntry> {
 
   Widget field(TextEditingController c, String label) => TextField(
     controller: c,
+    style: identical(c, amount)
+        ? Theme.of(context).textTheme.displaySmall
+        : Theme.of(context).textTheme.bodyMedium,
+    textDirection: identical(c, amount) ? TextDirection.ltr : null,
     enabled: !locked,
     onChanged: (_) => setState(() => reviewed = null),
-    decoration: InputDecoration(labelText: label),
+    decoration: bilingualDecoration(
+      context,
+      InputDecoration(label: BilingualOwnedCaption(label)),
+    ),
   );
+
+  /// The figure leads on money: a small caption beneath the large tabular
+  /// amount input, showing the same value with thousands separators.
+  /// Shown only while the typed text parses as money; invalid input shows
+  /// nothing here and is reported by review validation as before.
+  Widget amountFigure() {
+    final text = amount.text.trim();
+    if (text.isEmpty) return const SizedBox.shrink();
+    late final String formatted;
+    try {
+      formatted = displayMoney(Money.parse(text));
+    } on FormatException {
+      return const SizedBox.shrink();
+    } on RangeError {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Text(
+        formatted,
+        textDirection: TextDirection.ltr,
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: KarvaanDesign.secondary),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !busy,
     child: Scaffold(
-      appBar: AppBar(title: const Text('Record expense')),
+      appBar: AppBar(
+        toolbarHeight: 88 * MediaQuery.textScalerOf(context).scale(1),
+        title: const BilingualText(L10n.recordExpense),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           if (busy) const LinearProgressIndicator(),
-          if (error != null) Text(error!),
+          if (error != null) BilingualOwnedText(error!),
           if (posted != null) ...[
-            Text(
-              'Expense confirmed: PKR ${posted!['amount']}. Receipt status is separate.',
+            BilingualText(
+              moneyMessage(
+                L10n.expenseConfirmedPKRReceiptStatusIsSeparate,
+                [posted!['amount']],
+                {0},
+              ),
             ),
-            Text(receiptStatus),
+            BilingualOwnedText(receiptStatus),
             if (evidence != null && receiptStatus != 'Receipt attached.')
               FilledButton(
                 onPressed: busy ? null : upload,
-                child: const Text('Retry receipt only'),
+                child: const BilingualCaption(L10n.retryReceiptOnly),
               ),
           ] else ...[
-            OutlinedButton(
-              onPressed: locked
-                  ? null
-                  : () => choose(MasterKind.vehicle, 'vehicle'),
-              child: Text(vehicle?.label ?? 'Choose vehicle'),
-            ),
-            OutlinedButton(
-              onPressed: locked || vehicle == null ? null : chooseTrip,
-              child: Text(
-                trip == null ? 'Optional trip' : 'Trip ${trip!['trip_number']}',
-              ),
-            ),
-            if (trip != null)
-              TextButton(
-                onPressed: locked
-                    ? null
-                    : () => setState(() {
-                        trip = null;
-                        reviewed = null;
-                        owner = vehicle!.data['current_owner_id'] as String?;
-                        clearClaims();
-                      }),
-                child: const Text('Keep as standalone maintenance'),
-              ),
-            DropdownButtonFormField<String>(
-              initialValue: office,
-              decoration: const InputDecoration(labelText: 'Expense office'),
-              items: widget.offices
-                  .map(
-                    (o) => DropdownMenuItem(
-                      value: o['id'] as String,
-                      child: Text(o['name'] as String),
+            KarvaanSection(
+              title: L10n.whatSection,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 8,
+                children: [
+                  OutlinedButton(
+                    onPressed: locked
+                        ? null
+                        : () => choose(MasterKind.category, 'category'),
+                    child: BilingualCaption(
+                      (category?.label != null
+                          ? Bilingual.data(category?.label)
+                          : L10n.chooseCategory),
                     ),
-                  )
-                  .toList(),
-              onChanged: locked
-                  ? null
-                  : (v) => setState(() {
-                      office = v;
-                      reviewed = null;
-                    }),
-            ),
-            OutlinedButton(
-              onPressed: locked
-                  ? null
-                  : () => choose(MasterKind.category, 'category'),
-              child: Text(category?.label ?? 'Choose category'),
-            ),
-            OutlinedButton(
-              onPressed: locked
-                  ? null
-                  : () => choose(MasterKind.party, 'payer'),
-              child: Text(
-                payer == null ? 'Choose payer' : 'Payer: ${payer!.label}',
+                  ),
+                  field(date, 'Expense date (YYYY-MM-DD)'),
+                  field(amount, 'Expense amount (PKR)'),
+                  amountFigure(),
+                  field(notes, 'Notes / reason'),
+                ],
               ),
             ),
-            OutlinedButton(
-              onPressed: locked
-                  ? null
-                  : () => choose(MasterKind.party, 'bearer'),
-              child: Text(
-                bearer == null
-                    ? 'Choose cost bearer'
-                    : 'Cost bearer: ${bearer!.label}',
+            KarvaanSection(
+              title: L10n.whoseMoneySection,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 8,
+                children: [
+                  OutlinedButton(
+                    onPressed: locked
+                        ? null
+                        : () => choose(MasterKind.party, 'payer'),
+                    child: BilingualCaption(
+                      (payer == null
+                          ? L10n.choosePayer
+                          : L10n.payer.withValues([payer!.label])),
+                    ),
+                  ),
+                  OutlinedButton(
+                    onPressed: locked
+                        ? null
+                        : () => choose(MasterKind.party, 'bearer'),
+                    child: BilingualCaption(
+                      (bearer == null
+                          ? L10n.chooseCostBearer
+                          : L10n.costBearerf2e025.withValues([bearer!.label])),
+                    ),
+                  ),
+                  BilingualText(
+                    (trip != null
+                        ? L10n.historicalOwner.withValues([
+                            (trip!['owner_snapshot'] as Map)['display_name'],
+                          ])
+                        : L10n.confirmTheVehicleOwnerAsCostBearerWhenApplicable),
+                  ),
+                  KarvaanChoiceField<ExpenseFunding>(
+                    initialValue: funding,
+                    decoration: bilingualDecoration(
+                      context,
+                      InputDecoration(
+                        label: BilingualCaption(L10n.fundingSource),
+                      ),
+                    ),
+                    items: ExpenseFunding.values
+                        .map(
+                          (f) => DropdownMenuItem(
+                            value: f,
+                            child: BilingualOwnedText(f.label),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: locked
+                        ? null
+                        : (v) => setState(() {
+                            funding = v!;
+                            reviewed = null;
+                          }),
+                  ),
+                  if (payer?.id == owner &&
+                      bearer?.id == owner &&
+                      funding == ExpenseFunding.self)
+                    const BilingualText(
+                      L10n.ownerHasAlreadyPaidThisPersonallyOwnerSettlementIs,
+                    ),
+                  CheckboxListTile(
+                    value: agreed,
+                    onChanged: locked
+                        ? null
+                        : (v) => setState(() {
+                            agreed = v!;
+                            reviewed = null;
+                          }),
+                    title: const BilingualText(
+                      L10n.confirmAgreedOwnerSettlementOffsetWhenApplicable,
+                    ),
+                  ),
+                  const BilingualText(
+                    L10n.allocateCashSpentFromCustodyAndNonCashOwner,
+                  ),
+                  for (final c in eligible)
+                    field(
+                      inputs[c['line_id']]!,
+                      '${c['account_purpose'] == 'OWNER_PAYABLE' ? 'Owner offset' : 'Held cash source'} | remaining ${displayMoney(c['remaining'])}',
+                    ),
+                ],
               ),
             ),
-            Text(
-              trip != null
-                  ? 'Historical owner: ${(trip!['owner_snapshot'] as Map)['display_name']}'
-                  : 'Confirm the vehicle owner as cost bearer when applicable.',
-            ),
-            field(date, 'Expense date (YYYY-MM-DD)'),
-            field(amount, 'Expense amount (PKR)'),
-            field(notes, 'Notes / reason'),
-            DropdownButtonFormField<ExpenseFunding>(
-              initialValue: funding,
-              decoration: const InputDecoration(labelText: 'Funding source'),
-              items: ExpenseFunding.values
-                  .map((f) => DropdownMenuItem(value: f, child: Text(f.label)))
-                  .toList(),
-              onChanged: locked
-                  ? null
-                  : (v) => setState(() {
-                      funding = v!;
-                      reviewed = null;
-                    }),
-            ),
-            if (payer?.id == owner &&
-                bearer?.id == owner &&
-                funding == ExpenseFunding.self)
-              const Text(
-                'Owner has already paid this personally. Owner settlement is unchanged.',
+            KarvaanSection(
+              title: L10n.whereSection,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 8,
+                children: [
+                  OutlinedButton(
+                    onPressed: locked
+                        ? null
+                        : () => choose(MasterKind.vehicle, 'vehicle'),
+                    child: BilingualCaption(
+                      (vehicle?.label != null
+                          ? Bilingual.data(vehicle?.label)
+                          : L10n.chooseVehicle),
+                    ),
+                  ),
+                  OutlinedButton(
+                    onPressed: locked || vehicle == null ? null : chooseTrip,
+                    child: BilingualCaption(
+                      (trip == null
+                          ? L10n.optionalTrip
+                          : L10n.trip3c1efc.withValues([trip!['trip_number']])),
+                    ),
+                  ),
+                  if (trip != null)
+                    TextButton(
+                      onPressed: locked
+                          ? null
+                          : () => setState(() {
+                              trip = null;
+                              reviewed = null;
+                              owner =
+                                  vehicle!.data['current_owner_id'] as String?;
+                              clearClaims();
+                            }),
+                      child: const BilingualCaption(
+                        L10n.keepAsStandaloneMaintenance,
+                      ),
+                    ),
+                  KarvaanChoiceField<String>(
+                    initialValue: office,
+                    decoration: bilingualDecoration(
+                      context,
+                      InputDecoration(
+                        label: BilingualCaption(L10n.expenseOffice),
+                      ),
+                    ),
+                    items: widget.offices
+                        .map(
+                          (o) => DropdownMenuItem(
+                            value: o['id'] as String,
+                            child: Text(o['name'] as String),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: locked
+                        ? null
+                        : (v) => setState(() {
+                            office = v;
+                            reviewed = null;
+                          }),
+                  ),
+                ],
               ),
-            CheckboxListTile(
-              value: agreed,
-              onChanged: locked
-                  ? null
-                  : (v) => setState(() {
-                      agreed = v!;
-                      reviewed = null;
-                    }),
-              title: const Text(
-                'Confirm agreed owner settlement offset (when applicable)',
+            ),
+            KarvaanSection(
+              title: L10n.proofSection,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 8,
+                children: [
+                  OutlinedButton(
+                    onPressed: locked ? null : pick,
+                    child: const BilingualCaption(
+                      L10n.optionalPrivateReceiptPNGJPEGPDFMB,
+                    ),
+                  ),
+                  BilingualOwnedText(receiptStatus),
+                ],
               ),
             ),
-            const Text(
-              'Allocate cash spent from custody and non-cash owner offsets separately. Remaining claims are server-calculated.',
-            ),
-            for (final c in eligible)
-              field(
-                inputs[c['line_id']]!,
-                '${c['account_purpose'] == 'OWNER_PAYABLE' ? 'Owner offset' : 'Held cash source'} | remaining PKR ${c['remaining']}',
-              ),
-            OutlinedButton(
-              onPressed: locked ? null : pick,
-              child: const Text(
-                'Optional private receipt (PNG / JPEG / PDF, 5 MB)',
-              ),
-            ),
-            Text(receiptStatus),
             if (conflict)
               TextButton(
                 onPressed: busy ? null : reload,
-                child: const Text('Reload claims and review'),
+                child: const BilingualCaption(L10n.reloadClaimsAndReview),
               ),
             if (reviewed == null)
               FilledButton(
                 onPressed: locked ? null : review,
-                child: const Text('Review expense'),
+                child: const BilingualCaption(L10n.reviewExpense),
               )
             else ...[
-              Text('Expense PKR ${reviewed!['amount']} | ${funding.label}'),
-              Text(
-                'Cash spent: PKR ${AllocationTotals.decimal(AllocationTotals.sum((reviewed!['allocations'] as List).where((x) => x['component'] == 'CASH').map((x) => x['amount'] as String).toList()))} | Owner offset: PKR ${AllocationTotals.decimal(AllocationTotals.sum((reviewed!['allocations'] as List).where((x) => x['component'] == 'OFFSET').map((x) => x['amount'] as String).toList()))}',
+              BilingualText(
+                moneyMessage(
+                  L10n.expensePKR,
+                  [reviewed!['amount'], funding.label],
+                  {0},
+                ),
+              ),
+              BilingualText(
+                moneyMessage(
+                  L10n.cashSpentPKROwnerOffsetPKR,
+                  [
+                    AllocationTotals.decimal(
+                      AllocationTotals.sum(
+                        (reviewed!['allocations'] as List)
+                            .where((x) => x['component'] == 'CASH')
+                            .map((x) => x['amount'] as String)
+                            .toList(),
+                      ),
+                    ),
+                    AllocationTotals.decimal(
+                      AllocationTotals.sum(
+                        (reviewed!['allocations'] as List)
+                            .where((x) => x['component'] == 'OFFSET')
+                            .map((x) => x['amount'] as String)
+                            .toList(),
+                      ),
+                    ),
+                  ],
+                  {0, 1},
+                ),
               ),
               FilledButton(
                 onPressed: busy || conflict ? null : confirm,
-                child: Text(
-                  request == null
-                      ? 'Confirm expense'
-                      : 'Retry same expense request',
+                child: BilingualCaption(
+                  (request == null
+                      ? L10n.confirmExpense
+                      : L10n.retrySameExpenseRequest),
                 ),
               ),
             ],
@@ -882,6 +1413,7 @@ class _TripPickerState extends State<_TripPicker> {
   final search = TextEditingController();
   List<Map<String, dynamic>> rows = [];
   int offset = 0;
+  int promoted = 0;
   bool busy = false;
   String? error;
   @override
@@ -904,7 +1436,13 @@ class _TripPickerState extends State<_TripPicker> {
         search: search.text,
         offset: offset,
       );
-      if (mounted) setState(() => rows = p.rows);
+      final promotedResult = PickerUsage.promoteTrips(p.rows);
+      if (mounted) {
+        setState(() {
+          rows = promotedResult.rows;
+          promoted = promotedResult.promoted;
+        });
+      }
     } catch (e) {
       if (mounted) setState(() => error = expenseError(e));
     } finally {
@@ -912,9 +1450,21 @@ class _TripPickerState extends State<_TripPicker> {
     }
   }
 
+  void select(Map<String, dynamic> trip) {
+    PickerUsage.pickedTrip('${trip['id']}');
+    Navigator.pop(context, trip);
+  }
+
+  Widget tile(Map<String, dynamic> t) => BilingualListTile(
+    title: Text((t['trip_number']).toString()),
+    subtitle: BilingualOwnedText(t['state']),
+    onTap: () => select(t),
+  );
+
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Choose permitted trip'),
+    scrollable: true,
+    title: const BilingualText(L10n.choosePermittedTrip),
     content: SizedBox(
       width: 500,
       height: 400,
@@ -922,48 +1472,66 @@ class _TripPickerState extends State<_TripPicker> {
         children: [
           TextField(
             controller: search,
-            decoration: const InputDecoration(labelText: 'Search trips'),
+            decoration: bilingualDecoration(
+              context,
+              InputDecoration(label: BilingualCaption(L10n.searchTrips)),
+            ),
             onSubmitted: (_) {
               offset = 0;
               load();
             },
           ),
           if (busy) const LinearProgressIndicator(),
-          if (error != null) Text(error!),
+          if (error != null) BilingualOwnedText(error!),
           Expanded(
-            child: ListView(
-              children: [
-                for (final t in rows)
-                  ListTile(
-                    title: Text('${t['trip_number']}'),
-                    subtitle: Text('${t['state']}'),
-                    onTap: () => Navigator.pop(context, t),
+            child: rows.isEmpty && !busy && error == null
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const BilingualText(L10n.noRecordsFound),
+                      TextButton(
+                        onPressed: () {
+                          search.clear();
+                          offset = 0;
+                          load();
+                        },
+                        child: const BilingualCaption(L10n.clearSearch),
+                      ),
+                    ],
+                  )
+                : ListView(
+                    children: [
+                      if (promoted > 0) const BilingualCaption(L10n.mostUsed),
+                      for (final t in rows.take(promoted)) tile(t),
+                      if (promoted > 0 && rows.length > promoted)
+                        const Divider(),
+                      for (final t in rows.skip(promoted)) tile(t),
+                    ],
                   ),
+          ),
+          if (rows.isNotEmpty || offset > 0)
+            Row(
+              children: [
+                TextButton(
+                  onPressed: busy || offset == 0
+                      ? null
+                      : () {
+                          offset -= 50;
+                          load();
+                        },
+                  child: const BilingualCaption(L10n.previous),
+                ),
+                TextButton(
+                  onPressed: busy || rows.length < 50
+                      ? null
+                      : () {
+                          offset += 50;
+                          load();
+                        },
+                  child: const BilingualCaption(L10n.next),
+                ),
               ],
             ),
-          ),
-          Row(
-            children: [
-              TextButton(
-                onPressed: busy || offset == 0
-                    ? null
-                    : () {
-                        offset -= 50;
-                        load();
-                      },
-                child: const Text('Previous'),
-              ),
-              TextButton(
-                onPressed: busy || rows.length < 50
-                    ? null
-                    : () {
-                        offset += 50;
-                        load();
-                      },
-                child: const Text('Next'),
-              ),
-            ],
-          ),
         ],
       ),
     ),
@@ -1165,8 +1733,12 @@ class _ExpenseSettlementState extends State<ExpenseSettlement> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              'Expense settlement confirmed: PKR $total. No additional expense or brokerage.',
+            content: BilingualText(
+              moneyMessage(
+                L10n.expenseSettlementConfirmedPKRNoAdditionalExpenseOrBrokerage,
+                [total],
+                {0},
+              ),
             ),
           ),
         );
@@ -1190,23 +1762,28 @@ class _ExpenseSettlementState extends State<ExpenseSettlement> {
       canPop: !busy,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Expense claims and settlement'),
+          toolbarHeight: 88 * MediaQuery.textScalerOf(context).scale(1),
+          title: const BilingualText(L10n.expenseClaimsAndSettlement),
           actions: [
             IconButton(
               onPressed: busy ? null : load,
               icon: const Icon(Icons.refresh),
-              tooltip: 'Reload claims and review',
+              tooltip: L10n.reloadClaimsAndReviewAccessibility,
             ),
           ],
         ),
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Text(
-              'Original expense ${widget.expense['expense_date']} | PKR ${widget.expense['amount']}. Settlement adds no cost or brokerage.',
+            BilingualText(
+              moneyMessage(
+                L10n.originalExpensePKRSettlementAddsNoCostOrBrokerage,
+                [widget.expense['expense_date'], widget.expense['amount']],
+                {1},
+              ),
             ),
             if (busy) const LinearProgressIndicator(),
-            if (error != null) Text(error!),
+            if (error != null) BilingualOwnedText(error!),
             SwitchListTile(
               value: recovery,
               onChanged: locked
@@ -1217,7 +1794,9 @@ class _ExpenseSettlementState extends State<ExpenseSettlement> {
                       reviewed = null;
                       selected.clear();
                     }),
-              title: const Text('Receive payment from a different cost bearer'),
+              title: const BilingualText(
+                L10n.receivePaymentFromADifferentCostBearer,
+              ),
             ),
             if (widget.expense['trip_id'] != null)
               SwitchListTile(
@@ -1230,55 +1809,76 @@ class _ExpenseSettlementState extends State<ExpenseSettlement> {
                         selected.clear();
                         reviewed = null;
                       }),
-                title: const Text(
-                  'Non-cash owner offset against this original expense',
+                title: const BilingualText(
+                  L10n.nonCashOwnerOffsetAgainstThisOriginalExpense,
                 ),
               ),
             OutlinedButton(
               onPressed: locked ? null : () => party(true),
-              child: Text(
-                payer == null ? 'Actual payer' : 'Payer: ${payer!.label}',
+              child: BilingualCaption(
+                (payer == null
+                    ? L10n.actualPayer
+                    : L10n.payer.withValues([payer!.label])),
               ),
             ),
             OutlinedButton(
               onPressed: locked ? null : () => party(false),
-              child: Text(
-                payee == null
-                    ? 'Actual recipient'
-                    : 'Recipient: ${payee!.label}',
+              child: BilingualCaption(
+                (payee == null
+                    ? L10n.actualRecipient
+                    : L10n.recipient.withValues([payee!.label])),
               ),
             ),
             TextField(
               controller: date,
               onChanged: (_) => setState(() => reviewed = null),
               enabled: !locked,
-              decoration: const InputDecoration(
-                labelText: 'Payment date (YYYY-MM-DD)',
+              decoration: bilingualDecoration(
+                context,
+                InputDecoration(
+                  label: BilingualCaption(L10n.paymentDateYYYYMMDD),
+                ),
               ),
             ),
             TextField(
               controller: reason,
               onChanged: (_) => setState(() => reviewed = null),
               enabled: !locked,
-              decoration: const InputDecoration(labelText: 'Settlement reason'),
+              decoration: bilingualDecoration(
+                context,
+                InputDecoration(label: BilingualCaption(L10n.settlementReason)),
+              ),
             ),
             for (final c in targets) ...[
               TextField(
                 controller: amounts[c['line_id']],
                 enabled: !locked,
                 onChanged: (_) => setState(() => reviewed = null),
-                decoration: InputDecoration(
-                  labelText:
-                      'Cash allocation ? claim remaining PKR ${c['remaining']}',
+                decoration: bilingualDecoration(
+                  context,
+                  InputDecoration(
+                    label: BilingualCaption(
+                      moneyMessage(
+                        L10n.cashAllocationClaimRemainingPKR,
+                        [c['remaining']],
+                        {0},
+                      ),
+                    ),
+                  ),
                 ),
               ),
               if (!recovery || offset)
-                DropdownButtonFormField<String>(
+                KarvaanChoiceField<String>(
                   initialValue: selected[c['line_id']],
-                  decoration: InputDecoration(
-                    labelText: offset
-                        ? 'Owner entitlement source'
-                        : 'Held-funds source',
+                  decoration: bilingualDecoration(
+                    context,
+                    InputDecoration(
+                      label: BilingualCaption(
+                        (offset
+                            ? L10n.ownerEntitlementSource
+                            : L10n.heldFundsSource),
+                      ),
+                    ),
                   ),
                   items: sources
                       .where(
@@ -1292,7 +1892,13 @@ class _ExpenseSettlementState extends State<ExpenseSettlement> {
                       .map(
                         (s) => DropdownMenuItem(
                           value: s['line_id'] as String,
-                          child: Text('Remaining PKR ${s['remaining']}'),
+                          child: BilingualText(
+                            moneyMessage(
+                              L10n.remainingPKR,
+                              [s['remaining']],
+                              {0},
+                            ),
+                          ),
                         ),
                       )
                       .toList(),
@@ -1307,23 +1913,30 @@ class _ExpenseSettlementState extends State<ExpenseSettlement> {
             if (conflict)
               TextButton(
                 onPressed: busy ? null : load,
-                child: const Text('Reload claims and review'),
+                child: const BilingualCaption(L10n.reloadClaimsAndReview),
               ),
             if (reviewed == null)
               FilledButton(
                 onPressed: locked ? null : review,
-                child: const Text('Review expense settlement'),
+                child: const BilingualCaption(L10n.reviewExpenseSettlement),
               )
             else ...[
-              Text(
-                'Cash: PKR ${offset ? '0.00' : reviewed!['amount']} | Non-cash offset: PKR ${offset ? reviewed!['amount'] : '0.00'}. Original expense is not reposted.',
+              BilingualText(
+                moneyMessage(
+                  L10n.cashPKRNonCashOffsetPKROriginalExpenseIs,
+                  [
+                    offset ? '0.00' : reviewed!['amount'],
+                    offset ? reviewed!['amount'] : '0.00',
+                  ],
+                  {0, 1},
+                ),
               ),
               FilledButton(
                 onPressed: busy || conflict ? null : confirm,
-                child: Text(
-                  request == null
-                      ? 'Confirm expense settlement'
-                      : 'Retry same settlement request',
+                child: BilingualCaption(
+                  (request == null
+                      ? L10n.confirmExpenseSettlement
+                      : L10n.retrySameSettlementRequest),
                 ),
               ),
             ],

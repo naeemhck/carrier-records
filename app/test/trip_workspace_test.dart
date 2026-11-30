@@ -1,3 +1,4 @@
+import 'package:carrier_records/app/bilingual.dart';
 import 'package:carrier_records/features/masters/master_repository.dart';
 import 'package:carrier_records/features/trips/trip_draft.dart';
 import 'package:carrier_records/features/trips/trip_repository.dart';
@@ -114,7 +115,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text(TripStrings.newTrip));
+    await tester.tap(find.text(L10n.newTrip.en).first);
     await tester.pumpAndSettle();
     expect(find.byType(TripEditor), findsOneWidget);
     access.value = false;
@@ -139,7 +140,20 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text(TripStrings.scope), findsOneWidget);
+      // QA text fixes 2026-10-20: scope header is now "Your office's trips".
+      // Header compaction 2026-10-21: the scope line renders in the
+      // one-line floating-label form, not a stacked BilingualText.
+      final scopeFinder = find.byWidgetPredicate(
+        (w) =>
+            w is BilingualFloatingLabel &&
+            w.message.en == L10n.assignedOfficeTrips.en,
+      );
+      await tester.scrollUntilVisible(
+        scopeFinder,
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(scopeFinder, findsOneWidget);
       expect(find.text(TripStrings.empty), findsOneWidget);
     },
   );
@@ -160,6 +174,8 @@ void main() {
         ),
       );
       Future<void> save({bool review = true}) async {
+        await tester.tap(find.byKey(const ValueKey('trip-step-2')));
+        await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
           find.text(TripStrings.save),
           400,
@@ -183,10 +199,17 @@ void main() {
       expect(repository.requests[0], repository.requests[1]);
       expect(repository.bodies[0], repository.bodies[1]);
       expect(repository.reviews, 1);
+      await tester.tap(find.byKey(const ValueKey('trip-step-0')));
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('notes:')),
-        -400,
-        scrollable: find.byType(Scrollable).first,
+        300,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const ValueKey('trip-step-content-0')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
       );
       await tester.enterText(
         find.byKey(const ValueKey('notes:')),
@@ -213,6 +236,8 @@ void main() {
           ),
         ),
       );
+      await tester.tap(find.byKey(const ValueKey('trip-step-2')));
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.text(TripStrings.save),
         400,
@@ -227,6 +252,11 @@ void main() {
       await tester.tap(find.text(TripStrings.confirm));
       await tester.pumpAndSettle();
       expect(find.text(TripStrings.conflict), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.widgetWithText(FilledButton, TripStrings.save),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(
         tester
             .widget<FilledButton>(
@@ -235,10 +265,17 @@ void main() {
             .onPressed,
         isNull,
       );
+      await tester.tap(find.byKey(const ValueKey('trip-step-0')));
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('notes:')),
-        -400,
-        scrollable: find.byType(Scrollable).first,
+        300,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const ValueKey('trip-step-content-0')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
       );
       expect(find.text('Keep this entry'), findsOneWidget);
     },

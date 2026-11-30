@@ -1,7 +1,7 @@
 name: carrier_records
-description: Internal transport records, reports and bills.
+description: Karvaan bilingual internal transport records, reports and bills.
 publish_to: none
-version: 0.1.0+6
+version: 0.2.0+17
 
 environment:
   sdk: ^3.13.3
@@ -22,6 +22,8 @@ dependencies:
   crypto: 3.0.7
   share_plus: 13.3.1
   xml: 7.0.1
+  shared_preferences: ^2.5.6
+  http: 1.6.0
 
 dev_dependencies:
   integration_test:
@@ -35,3 +37,38 @@ flutter:
   assets:
     - assets/fonts/NotoSans-Regular.ttf
     - assets/fonts/NotoSans-Bold.ttf
+    - assets/fonts/NotoSansArabic-Regular.ttf
+    - assets/fonts/NotoSansArabic-Bold.ttf
+    - assets/fonts/NotoSansArabic-OFL.txt
+    - assets/fonts/NotoSansMath-Regular.ttf
+    - assets/fonts/NotoSansMath-OFL.txt
+    - assets/fonts/FiraSans-OFL.txt
+    - assets/fonts/FiraMono-OFL.txt
+  fonts:
+    - family: FiraSans
+      fonts:
+        - asset: assets/fonts/FiraSans-Regular.ttf
+        - asset: assets/fonts/FiraSans-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/FiraSans-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/FiraSans-Bold.ttf
+          weight: 700
+    - family: FiraMono
+      fonts:
+        - asset: assets/fonts/FiraMono-Regular.ttf
+        - asset: assets/fonts/FiraMono-Bold.ttf
+          weight: 700
+    - family: NotoSans
+      fonts:
+        - asset: assets/fonts/NotoSans-Regular.ttf
+        - asset: assets/fonts/NotoSans-Bold.ttf
+          weight: 700
+    - family: NotoSansArabic
+      fonts:
+        - asset: assets/fonts/NotoSansArabic-Regular.ttf
+        - asset: assets/fonts/NotoSansArabic-Bold.ttf
+          weight: 700
+    - family: NotoSansMath
+      fonts:
+        - asset: assets/fonts/NotoSansMath-Regular.ttf

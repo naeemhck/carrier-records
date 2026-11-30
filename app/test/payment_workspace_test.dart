@@ -1,3 +1,5 @@
+import 'bilingual_finders.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -109,6 +111,15 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    // The Phase 6 balances & custody summary sits above the form, so the
+    // party buttons may start below the fold: scroll them into view first.
+    final payerButton = find.widgetWithText(
+      TextButton,
+      'Payer: Choose',
+      skipOffstage: false,
+    );
+    await tester.ensureVisible(payerButton);
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Payer: Choose'));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(ListTile, 'Customer'), findsOneWidget);
@@ -155,7 +166,7 @@ void main() {
       await tap(find.widgetWithText(ListTile, 'Broker'));
       Future<void> enter(String label, String text) async {
         final f = find.byWidgetPredicate(
-          (w) => w is TextField && w.decoration?.labelText == label,
+          (w) => w is TextField && hasEnglishLabel(w.decoration, label),
         );
         await tester.ensureVisible(f);
         await tester.enterText(f, text);
@@ -170,17 +181,24 @@ void main() {
           find.byWidgetPredicate(
             (w) =>
                 w is InputDecorator &&
-                w.decoration.labelText == 'Outstanding claim',
+                hasEnglishLabel(w.decoration, 'Outstanding claim'),
           ),
         );
-        await tap(find.textContaining('Customer outstanding').last);
+        await tap(englishTextContaining('Customer outstanding').last);
         await enter('Allocated amount (PKR)', '5.00');
         await tap(find.widgetWithText(FilledButton, 'Review payment'));
       }
 
       await prepare();
-      final confirm = find.widgetWithText(FilledButton, 'Confirm payment');
+      // The review section renders at the bottom of a long form; find it
+      // even while below the fold, then scroll it into view.
+      final confirm = find.widgetWithText(
+        FilledButton,
+        'Confirm payment',
+        skipOffstage: false,
+      );
       await tester.ensureVisible(confirm);
+      await tester.pump();
       await tester.tap(confirm);
       await tester.pump();
       expect(find.text('Payment confirmed. Balances reloaded.'), findsNothing);
@@ -189,6 +207,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Synthetic review'), findsOneWidget);
       fake.pending = Completer();
+      await tester.ensureVisible(confirm);
+      await tester.pump();
       await tester.tap(confirm);
       await tester.pump();
       expect(fake.requests.length, 2);
@@ -200,8 +220,15 @@ void main() {
         find.text('Payment confirmed. Balances reloaded.'),
         findsOneWidget,
       );
+      // The confirmation snackbar overlays the bottom of the form (where the
+      // Phase 6 summary now places the Review button); let it time out so
+      // later taps land on the form instead of the snackbar.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
       await prepare();
       fake.pending = Completer();
+      await tester.ensureVisible(confirm);
+      await tester.pump();
       await tester.tap(confirm);
       await tester.pump();
       fake.pending.completeError(
@@ -212,7 +239,13 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
-      await tap(find.byTooltip('Reload balances'));
+      await tap(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Tooltip &&
+              widget.message?.startsWith('Reload balances.') == true,
+        ),
+      );
       expect(find.text('Confirm payment'), findsNothing);
       expect(find.text('Synthetic review'), findsOneWidget);
     },

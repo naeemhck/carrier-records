@@ -1,29 +1,20 @@
-import '../features/backup/backup_workspace.dart';
-import '../features/imports/import_workspace.dart';
-import '../features/expenses/expense_workspace.dart';
-import '../features/expenses/expense_repository.dart';
+import 'karvaan_typography.dart';
+
+import 'package:carrier_records/app/karvaan_choice_field.dart';
+import 'package:carrier_records/app/bilingual.dart';
 
 import 'package:flutter/material.dart';
-
-import '../features/finance/financial_repository.dart';
-import '../features/finance/correction_repository.dart';
-import '../features/reports/report_repository.dart';
-import '../features/reports/report_workspace.dart';
-import '../features/reports/output_repository.dart';
-import '../features/reports/output_workspace.dart';
-import '../features/reports/document_repository.dart';
-import '../features/reports/output_export_service.dart';
 
 import 'package:go_router/go_router.dart';
 
 import '../features/auth/staff_session.dart';
 import '../features/auth/account_error.dart';
-import '../features/masters/master_repository.dart';
-import '../features/masters/master_workspace.dart';
-import '../features/trips/trip_draft.dart';
-import '../features/trips/trip_repository.dart';
-import '../features/trips/trip_workspace.dart';
 import 'strings.dart';
+import 'karvaan_design.dart';
+import 'shell_header.dart';
+import 'workspace_shell.dart';
+import '../features/auth/qa_preview_policy.dart';
+import 'qa_preview_frame.dart';
 
 String tripScope(Map<String, dynamic>? profile) {
   final ids =
@@ -35,7 +26,13 @@ String tripScope(Map<String, dynamic>? profile) {
 }
 
 class CarrierRecordsApp extends StatefulWidget {
-  const CarrierRecordsApp({super.key, this.session, this.setupError});
+  const CarrierRecordsApp({
+    super.key,
+    this.session,
+    this.setupError,
+    this.startOnDashboard = true,
+  });
+  final bool startOnDashboard;
   final StaffSession? session;
   final String? setupError;
   @override
@@ -43,24 +40,54 @@ class CarrierRecordsApp extends StatefulWidget {
 }
 
 class _CarrierRecordsAppState extends State<CarrierRecordsApp> {
+  final _workspaceNavigator = GlobalKey<NavigatorState>();
+  final _workspaceObserver = WorkspaceRouteObserver();
+  final _headerRegistry = ShellHeaderRegistry();
+
+  @override
+  void initState() {
+    super.initState();
+    _workspaceObserver.onCurrentRouteChanged = _headerRegistry.setCurrentRoute;
+  }
+
   late final GoRouter _router = GoRouter(
     routes: [
-      GoRoute(
-        path: '/',
-        builder: (context, state) => widget.session == null
-            ? Scaffold(
-                appBar: AppBar(title: const Text(AppStrings.title)),
-                body: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      widget.setupError ?? AppStrings.setupPending,
-                      textAlign: TextAlign.center,
+      ShellRoute(
+        navigatorKey: _workspaceNavigator,
+        observers: [_workspaceObserver],
+        builder: (context, state, child) => WorkspaceShell(
+          startOnDashboard: widget.startOnDashboard,
+          session: widget.session,
+          navigatorKey: _workspaceNavigator,
+          canReturnHome: () => _workspaceObserver.canReturnHome,
+          headerRegistry: _headerRegistry,
+          child: child,
+        ),
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (context, state) => widget.session == null
+                ? Scaffold(
+                    appBar: AppBar(
+                      toolbarHeight:
+                          88 * MediaQuery.textScalerOf(context).scale(1),
+                      title: const BilingualText(L10n.brand),
                     ),
-                  ),
-                ),
-              )
-            : StaffHome(session: widget.session!),
+                    body: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: BilingualText(
+                          (widget.setupError != null
+                              ? ownedMessage(widget.setupError)
+                              : L10n.askYourAdministratorToConfigureThisInstallationForStaff),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ),
+                  )
+                : StaffHome(session: widget.session!),
+          ),
+        ],
       ),
     ],
   );
@@ -73,10 +100,11 @@ class _CarrierRecordsAppState extends State<CarrierRecordsApp> {
   @override
   Widget build(BuildContext context) => MaterialApp.router(
     title: AppStrings.title,
-    theme: ThemeData(
-      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF00695C)),
-      useMaterial3: true,
-    ),
+    debugShowCheckedModeBanner: false,
+    theme: KarvaanDesign.theme(),
+    builder: (context, child) => karvaanQaPreview
+        ? QaPreviewFrame(child: child ?? const SizedBox.shrink())
+        : child ?? const SizedBox.shrink(),
     routerConfig: _router,
   );
 }
@@ -93,7 +121,9 @@ class _StaffHomeState extends State<StaffHome> with WidgetsBindingObserver {
       password = TextEditingController(),
       next = TextEditingController(),
       confirm = TextEditingController();
+  final feedbackKey = GlobalKey();
   bool busy = false;
+  bool showPassword = false;
   String? message;
   @override
   void initState() {
@@ -116,6 +146,21 @@ class _StaffHomeState extends State<StaffHome> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  /// Brings the feedback line into view once it is set — at extreme
+  /// text scales on short viewports it can sit off the card otherwise.
+  void revealFeedback() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = feedbackKey.currentContext;
+      if (mounted && target != null) {
+        Scrollable.ensureVisible(
+          target,
+          alignment: .1,
+          duration: Duration.zero,
+        );
+      }
+    });
+  }
+
   Future<void> run(Future<void> Function() action) async {
     setState(() {
       busy = true;
@@ -129,8 +174,28 @@ class _StaffHomeState extends State<StaffHome> with WidgetsBindingObserver {
     } catch (error) {
       if (mounted) message = accountErrorMessage(error);
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) {
+        setState(() => busy = false);
+        if (message != null) revealFeedback();
+      }
     }
+  }
+
+  /// Sign-in submit with local validation (small fix round): an empty
+  /// username or password never reaches the session. Without this, the
+  /// blank username is rejected locally by emailFor — no request is
+  /// sent — and the mapped fallback ("Request failed. Check your
+  /// credentials…") wrongly implies a connection or credential
+  /// failure. The specific catalogue message is shown through the same
+  /// feedback channel as mapped errors.
+  void submitSignIn() {
+    if (busy) return;
+    if (username.text.trim().isEmpty || password.text.isEmpty) {
+      setState(() => message = L10n.enterYourUsernameAndPassword.en);
+      revealFeedback();
+      return;
+    }
+    run(() => widget.session.signIn(username.text, password.text));
   }
 
   @override
@@ -138,445 +203,239 @@ class _StaffHomeState extends State<StaffHome> with WidgetsBindingObserver {
     listenable: widget.session,
     builder: (context, _) {
       final p = widget.session.profile;
-      return Scaffold(
-        appBar: AppBar(
-          title: const Text(AppStrings.title),
-          actions: [
-            if (p != null)
-              TextButton(
-                onPressed: busy ? null : () => run(widget.session.signOut),
-                child: const Text('Sign out'),
+      final error = message ?? widget.session.error;
+      Widget feedback() => error == null
+          ? const SizedBox.shrink()
+          : Semantics(
+              key: feedbackKey,
+              container: true,
+              liveRegion: true,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: BilingualOwnedText(
+                  error,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
               ),
-          ],
-        ),
-        body: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 680),
-            child: ListView(
-              padding: const EdgeInsets.all(24),
-              children: [
-                if (p == null) ...[
-                  const Text('Staff sign-in', style: TextStyle(fontSize: 24)),
-                  const Text('Use the account supplied by your administrator.'),
-                  TextField(
-                    controller: username,
-                    enabled: !busy,
-                    autocorrect: false,
-                    decoration: const InputDecoration(labelText: 'Username'),
-                  ),
-                  TextField(
-                    controller: password,
-                    enabled: !busy,
-                    obscureText: true,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    decoration: const InputDecoration(labelText: 'Password'),
-                    onSubmitted: (_) {
-                      if (!busy) {
-                        run(
-                          () => widget.session.signIn(
-                            username.text,
-                            password.text,
-                          ),
-                        );
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    onPressed: busy
-                        ? null
-                        : () => run(
-                            () => widget.session.signIn(
-                              username.text,
-                              password.text,
-                            ),
-                          ),
-                    child: const Text('Sign in'),
-                  ),
-                ] else if (p['must_change_password'] == true) ...[
-                  const Text(
-                    'Change your temporary password',
-                    style: TextStyle(fontSize: 24),
-                  ),
-                  const Text(
-                    'Choose a new password of 12 to 128 characters. Sign in again after changing it.',
-                  ),
-                  TextField(
-                    controller: password,
-                    obscureText: true,
-                    enableSuggestions: false,
-                    decoration: const InputDecoration(
-                      labelText: 'Current password',
-                    ),
-                  ),
-                  TextField(
-                    controller: next,
-                    obscureText: true,
-                    enableSuggestions: false,
-                    decoration: const InputDecoration(
-                      labelText: 'New password',
-                    ),
-                  ),
-                  TextField(
-                    controller: confirm,
-                    obscureText: true,
-                    enableSuggestions: false,
-                    decoration: const InputDecoration(
-                      labelText: 'Confirm new password',
-                    ),
-                  ),
-                  FilledButton(
-                    onPressed: busy
-                        ? null
-                        : () => run(() async {
-                            if (next.text != confirm.text ||
-                                next.text.length < 12) {
-                              throw const FormatException();
-                            }
-                            await widget.session.changePassword(
-                              password.text,
-                              next.text,
-                            );
-                          }),
-                    child: const Text('Change password'),
-                  ),
-                ] else ...[
-                  Text(
-                    'Signed in as ${p['display_name']}',
-                    style: const TextStyle(fontSize: 24),
-                  ),
-                  Text(
-                    p['role'] == 'ADMIN'
-                        ? 'Administrator — all offices'
-                        : 'Assigned offices: ${(p['offices'] as List).map((o) => o['name']).join(', ')}',
-                  ),
-                  const SizedBox(height: 16),
-                  if (p['role'] == 'ADMIN')
-                    FilledButton.icon(
-                      icon: const Icon(Icons.settings),
-                      label: const Text(MasterStrings.title),
-                      onPressed: () async {
-                        await Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => ListenableBuilder(
-                              listenable: widget.session,
-                              builder: (context, _) =>
-                                  widget.session.profile?['role'] == 'ADMIN' &&
-                                      widget
-                                              .session
-                                              .profile?['must_change_password'] ==
-                                          false
-                                  ? MasterWorkspace(
-                                      repository: SupabaseMasterRepository(
-                                        widget.session.client,
-                                      ),
-                                    )
-                                  : const Scaffold(
-                                      body: Center(
-                                        child: Text(
-                                          MasterStrings.accessRequired,
-                                        ),
-                                      ),
-                                    ),
-                            ),
-                          ),
-                        );
-                        await widget.session.refresh();
-                      },
-                    ),
-                  if (p['role'] == 'ADMIN')
-                    FilledButton.icon(
-                      icon: const Icon(Icons.backup),
-                      label: const Text('Administrator backups'),
-                      onPressed: () async {
-                        await Navigator.push(
-                          context,
-                          MaterialPageRoute<void>(
-                            builder: (_) => ListenableBuilder(
-                              listenable: widget.session,
-                              builder: (_, _) =>
-                                  widget.session.profile?['role'] == 'ADMIN' &&
-                                      widget
-                                              .session
-                                              .profile?['must_change_password'] ==
-                                          false
-                                  ? BackupWorkspace(
-                                      commands: BackupRepository(
-                                        widget.session.client,
-                                      ),
-                                    )
-                                  : const Scaffold(
-                                      body: Center(
-                                        child: Text(
-                                          'Administrator access required.',
-                                        ),
-                                      ),
-                                    ),
-                            ),
-                          ),
-                        );
-                        await widget.session.refresh();
-                      },
-                    ),
-                  if (p['role'] == 'ADMIN')
-                    AccountsPanel(session: widget.session),
-                  FilledButton.icon(
-                    icon: const Icon(Icons.upload_file),
-                    label: const Text('Excel imports'),
-                    onPressed: () async {
-                      final scope = tripScope(p);
-                      Widget guard(Widget child) => ListenableBuilder(
-                        listenable: widget.session,
-                        builder: (_, _) =>
-                            tripScope(widget.session.profile) == scope &&
-                                widget
-                                        .session
-                                        .profile?['must_change_password'] ==
-                                    false
-                            ? child
-                            : const Scaffold(
-                                body: Center(
-                                  child: Text(
-                                    'Current office access required.',
-                                  ),
-                                ),
-                              ),
-                      );
-                      await Navigator.push(
-                        context,
-                        MaterialPageRoute<void>(
-                          builder: (_) => guard(
-                            ImportWorkspace(
-                              client: widget.session.client,
-                              offices: (p['offices'] as List)
-                                  .map(
-                                    (o) => Map<String, dynamic>.from(o as Map),
-                                  )
-                                  .toList(),
-                              guard: guard,
+            );
+      return Scaffold(
+        // The title moved into the shell's single header row (header
+        // compaction); in shell-less states (sign-in, forced password
+        // change) ShellHeader renders the same compact row in place.
+        body: ShellHeader(
+          // Signed-in users are on their account screen, not a brand page.
+          title: p == null ? L10n.brand : L10n.accountNavigation,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: Card(
+                // The card sizes to its content and stays vertically centered
+                // (plan §5.1); scrolling exists only so extreme text scales on
+                // short viewports can still reach every control.
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (p == null) ...[
+                        const BilingualText(
+                          L10n.staffSignIn,
+                          style: KarvaanTypography.screenTitle,
+                        ),
+                        feedback(),
+                        const SizedBox(height: 8),
+                        const BilingualText(L10n.accountInstruction),
+                        const SizedBox(height: 16),
+                        TextField(
+                          controller: username,
+                          enabled: !busy,
+                          autocorrect: false,
+                          decoration: bilingualDecoration(
+                            context,
+                            InputDecoration(
+                              label: BilingualCaption(L10n.username),
                             ),
                           ),
                         ),
-                      );
-                      await widget.session.refresh();
-                    },
-                  ),
-                  for (final dashboard in [true, false])
-                    FilledButton.icon(
-                      icon: Icon(
-                        dashboard ? Icons.dashboard : Icons.assessment,
-                      ),
-                      label: Text(dashboard ? 'Dashboard' : 'Reports'),
-                      onPressed: () async {
-                        final scope = tripScope(p);
-                        Widget guard(Widget child) => ListenableBuilder(
-                          listenable: widget.session,
-                          builder: (_, _) =>
-                              tripScope(widget.session.profile) == scope &&
-                                  widget
-                                          .session
-                                          .profile?['must_change_password'] ==
-                                      false
-                              ? child
-                              : const Scaffold(
-                                  body: Center(
+                        TextField(
+                          controller: password,
+                          enabled: !busy,
+                          obscureText: !showPassword,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          decoration: bilingualDecoration(
+                            context,
+                            InputDecoration(
+                              label: BilingualCaption(L10n.password),
+                              suffixIcon: IconButton(
+                                icon: Icon(
+                                  showPassword
+                                      ? Icons.visibility_off
+                                      : Icons.visibility,
+                                ),
+                                tooltip:
+                                    (showPassword
+                                            ? L10n.hidePassword
+                                            : L10n.showPassword)
+                                        .inline,
+                                onPressed: busy
+                                    ? null
+                                    : () => setState(
+                                        () => showPassword = !showPassword,
+                                      ),
+                              ),
+                            ),
+                          ),
+                          onSubmitted: (_) => submitSignIn(),
+                        ),
+                        const SizedBox(height: 16),
+                        FilledButton(
+                          onPressed: busy ? null : submitSignIn,
+                          child: const BilingualCaption(L10n.signIn),
+                        ),
+                      ] else if (p['must_change_password'] == true) ...[
+                        const BilingualText(
+                          L10n.changeYourTemporaryPassword,
+                          style: KarvaanTypography.screenTitle,
+                        ),
+                        feedback(),
+                        // Sign-out lived in the old AppBar for this state;
+                        // it stays reachable here in the card (header
+                        // compaction relocation, not a removal).
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: busy
+                                ? null
+                                : () => run(widget.session.signOut),
+                            child: const BilingualCaption(L10n.signOut),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        const BilingualText(
+                          L10n.chooseANewPasswordOfToCharactersSignIn,
+                        ),
+                        const SizedBox(height: 16),
+                        TextField(
+                          controller: password,
+                          obscureText: true,
+                          enableSuggestions: false,
+                          decoration: bilingualDecoration(
+                            context,
+                            InputDecoration(
+                              label: BilingualCaption(L10n.currentPassword),
+                            ),
+                          ),
+                        ),
+                        TextField(
+                          controller: next,
+                          obscureText: true,
+                          enableSuggestions: false,
+                          decoration: bilingualDecoration(
+                            context,
+                            InputDecoration(
+                              label: BilingualCaption(L10n.newPassword),
+                            ),
+                          ),
+                        ),
+                        TextField(
+                          controller: confirm,
+                          obscureText: true,
+                          enableSuggestions: false,
+                          decoration: bilingualDecoration(
+                            context,
+                            InputDecoration(
+                              label: BilingualCaption(L10n.confirmNewPassword),
+                            ),
+                          ),
+                        ),
+                        FilledButton(
+                          onPressed: busy
+                              ? null
+                              : () => run(() async {
+                                  if (next.text != confirm.text ||
+                                      next.text.length < 12) {
+                                    throw const FormatException();
+                                  }
+                                  await widget.session.changePassword(
+                                    password.text,
+                                    next.text,
+                                  );
+                                }),
+                          child: const BilingualCaption(L10n.changePassword),
+                        ),
+                      ] else ...[
+                        // Session/refresh errors surface here too, so they render
+                        // at the top of the card instead of below the fold.
+                        feedback(),
+                        // Rule 4 (plan §3/§5.9): the label stands alone and
+                        // the username follows on its own LTR line — never
+                        // one mirrored sentence. Offices render as chips.
+                        const BilingualText(L10n.signedInAsLabel),
+                        Text(
+                          p['display_name'].toString(),
+                          textDirection: TextDirection.ltr,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 12),
+                        if (p['role'] == 'ADMIN')
+                          const BilingualText(L10n.administratorAllOffices)
+                        else ...[
+                          const BilingualText(L10n.assignedOfficesLabel),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final o in p['offices'] as List)
+                                DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: KarvaanDesign.muted,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
                                     child: Text(
-                                      'Current office access required.',
+                                      (o as Map)['name'].toString(),
+                                      textDirection: TextDirection.ltr,
                                     ),
                                   ),
                                 ),
-                        );
-                        await Navigator.push(
-                          context,
-                          MaterialPageRoute<void>(
-                            builder: (_) => guard(
-                              ReportWorkspace(
-                                reports: ReportRepository(
-                                  widget.session.client,
-                                ),
-                                trips: SupabaseTripRepository(
-                                  widget.session.client,
-                                ),
-                                masters: SupabaseMasterRepository(
-                                  widget.session.client,
-                                ),
-                                offices: (p['offices'] as List)
-                                    .map(
-                                      (o) =>
-                                          Map<String, dynamic>.from(o as Map),
-                                    )
-                                    .toList(),
-                                dashboard: dashboard,
-                                backupStatus: p['role'] == 'ADMIN'
-                                    ? BackupStatusPanel(
-                                        commands: BackupRepository(
-                                          widget.session.client,
-                                        ),
-                                      )
-                                    : null,
-                                guard: guard,
-                                outputs: OutputWorkspace(
-                                  exporter: OutputExportService(
-                                    ExportRepository(widget.session.client),
-                                    DocumentRepository(widget.session.client),
-                                  ),
-                                  documents: DocumentRepository(
-                                    widget.session.client,
-                                  ),
-                                  commands: OutputRepository(
-                                    widget.session.client,
-                                  ),
-                                  masters: SupabaseMasterRepository(
-                                    widget.session.client,
-                                  ),
-                                  trips: SupabaseTripRepository(
-                                    widget.session.client,
-                                  ),
-                                  offices: (p['offices'] as List)
-                                      .map(
-                                        (o) =>
-                                            Map<String, dynamic>.from(o as Map),
-                                      )
-                                      .toList(),
-                                  administrator: p['role'] == 'ADMIN',
-                                  guard: guard,
-                                ),
-                              ),
-                            ),
+                            ],
                           ),
-                        );
-                        await widget.session.refresh();
-                      },
-                    ),
-                  FilledButton.icon(
-                    icon: const Icon(Icons.local_shipping),
-                    label: const Text(TripStrings.trips),
-                    onPressed: () async {
-                      final grantedScope = tripScope(p);
-                      Widget guard(Widget child) => ListenableBuilder(
-                        listenable: widget.session,
-                        builder: (context, _) =>
-                            tripScope(widget.session.profile) == grantedScope &&
-                                widget
-                                        .session
-                                        .profile?['must_change_password'] ==
-                                    false
-                            ? child
-                            : Scaffold(
-                                appBar: AppBar(
-                                  title: const Text(TripStrings.trips),
-                                ),
-                                body: const Center(
-                                  child: Text(TripStrings.failed),
-                                ),
-                              ),
-                      );
-                      await Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => guard(
-                            TripWorkspace(
-                              corrections: CorrectionRepository(
-                                widget.session.client,
-                              ),
-                              finance: FinancialRepository(
-                                widget.session.client,
-                              ),
-                              guard: guard,
-                              repository: SupabaseTripRepository(
-                                widget.session.client,
-                              ),
-                              masters: SupabaseMasterRepository(
-                                widget.session.client,
-                              ),
-                              offices: (p['offices'] as List)
-                                  .map(
-                                    (o) => Map<String, dynamic>.from(o as Map),
-                                  )
-                                  .toList(),
-                            ),
-                          ),
+                        ],
+                        const SizedBox(height: 16),
+                        // Display language (owner directive, density pass):
+                        // English only, Urdu only, or stacked bilingual.
+                        // Persisted on this device only; layout stays LTR.
+                        const BilingualText(L10n.language),
+                        const SizedBox(height: 8),
+                        const LanguageModePicker(),
+                        const SizedBox(height: 16),
+                        if (p['role'] == 'ADMIN')
+                          AccountsPanel(session: widget.session),
+                        OutlinedButton(
+                          onPressed: busy
+                              ? null
+                              : () => run(() async {
+                                  await showDialog<void>(
+                                    animationStyle: AnimationStyle.noAnimation,
+                                    context: context,
+                                    builder: (context) =>
+                                        PasswordDialog(session: widget.session),
+                                  );
+                                }),
+                          child: const BilingualCaption(L10n.changeMyPassword),
                         ),
-                      );
-                      await widget.session.refresh();
-                    },
+                      ],
+                      if (busy) const LinearProgressIndicator(),
+                    ],
                   ),
-                  FilledButton.icon(
-                    icon: const Icon(Icons.receipt_long),
-                    label: const Text('Expenses and reimbursements'),
-                    onPressed: () async {
-                      final scope = tripScope(p);
-                      Widget guard(Widget child) => ListenableBuilder(
-                        listenable: widget.session,
-                        builder: (_, _) =>
-                            tripScope(widget.session.profile) == scope &&
-                                widget
-                                        .session
-                                        .profile?['must_change_password'] ==
-                                    false
-                            ? child
-                            : const Scaffold(
-                                body: Center(
-                                  child: Text(
-                                    'Current office access required.',
-                                  ),
-                                ),
-                              ),
-                      );
-                      await Navigator.push(
-                        context,
-                        MaterialPageRoute<void>(
-                          builder: (_) => guard(
-                            ExpenseWorkspace(
-                              corrections: CorrectionRepository(
-                                widget.session.client,
-                              ),
-                              administrator: p['role'] == 'ADMIN',
-                              expenses: ExpenseRepository(
-                                widget.session.client,
-                              ),
-                              finance: FinancialRepository(
-                                widget.session.client,
-                              ),
-                              trips: SupabaseTripRepository(
-                                widget.session.client,
-                              ),
-                              masters: SupabaseMasterRepository(
-                                widget.session.client,
-                              ),
-                              offices: (p['offices'] as List)
-                                  .map(
-                                    (o) => Map<String, dynamic>.from(o as Map),
-                                  )
-                                  .toList(),
-                              guard: guard,
-                            ),
-                          ),
-                        ),
-                      );
-                      await widget.session.refresh();
-                    },
-                  ),
-                  OutlinedButton(
-                    onPressed: busy
-                        ? null
-                        : () => run(() async {
-                            await showDialog<void>(
-                              context: context,
-                              builder: (context) =>
-                                  PasswordDialog(session: widget.session),
-                            );
-                          }),
-                    child: const Text('Change my password'),
-                  ),
-                ],
-                if (busy) const LinearProgressIndicator(),
-                if (message ?? widget.session.error case final String error)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 16),
-                    child: Text(error),
-                  ),
-              ],
+                ),
+              ),
             ),
           ),
         ),
@@ -608,35 +467,45 @@ class _PasswordDialogState extends State<PasswordDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Change password'),
+    scrollable: true,
+    title: const BilingualText(L10n.changePassword),
     content: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         TextField(
           controller: current,
           obscureText: true,
-          decoration: const InputDecoration(labelText: 'Current password'),
+          decoration: bilingualDecoration(
+            context,
+            InputDecoration(label: BilingualCaption(L10n.currentPassword)),
+          ),
         ),
         TextField(
           controller: next,
           obscureText: true,
-          decoration: const InputDecoration(
-            labelText: 'New password (12–128 characters)',
+          decoration: bilingualDecoration(
+            context,
+            InputDecoration(
+              label: BilingualCaption(L10n.newPasswordCharacters),
+            ),
           ),
         ),
         TextField(
           controller: confirm,
           obscureText: true,
-          decoration: const InputDecoration(labelText: 'Confirm password'),
+          decoration: bilingualDecoration(
+            context,
+            InputDecoration(label: BilingualCaption(L10n.confirmPassword)),
+          ),
         ),
-        if (error != null) Text(error!),
+        if (error != null) BilingualOwnedText(error!),
         if (busy) const LinearProgressIndicator(),
       ],
     ),
     actions: [
       TextButton(
         onPressed: busy ? null : () => Navigator.pop(context),
-        child: const Text('Cancel'),
+        child: const BilingualCaption(L10n.cancel),
       ),
       FilledButton(
         onPressed: busy
@@ -659,9 +528,35 @@ class _PasswordDialogState extends State<PasswordDialog> {
                   if (mounted) setState(() => busy = false);
                 }
               },
-        child: const Text('Change'),
+        child: const BilingualCaption(L10n.change),
       ),
     ],
+  );
+}
+
+Bilingual accountStatusPresentation(Map<String, dynamic> account) =>
+    L10n.labelValues.withValues([
+      ownedMessage(account['role']),
+      account['active'] ? L10n.accountStatusActive : L10n.accountStatusDisabled,
+      account['must_change_password']
+          ? L10n.passwordChangeRequiredSuffix
+          : Bilingual.data(''),
+    ]);
+
+class AccountRow extends StatelessWidget {
+  const AccountRow({super.key, required this.account, required this.onManage});
+  final Map<String, dynamic> account;
+  final VoidCallback onManage;
+
+  @override
+  Widget build(BuildContext context) => BilingualListTile(
+    trailingBelow: true,
+    title: Text('${account['display_name']} (${account['username']})'),
+    subtitle: BilingualText(accountStatusPresentation(account)),
+    trailing: TextButton(
+      onPressed: onManage,
+      child: const BilingualCaption(L10n.manage),
+    ),
   );
 }
 
@@ -686,6 +581,7 @@ class _AccountsPanelState extends State<AccountsPanel> {
 
   Future<void> edit([Map<String, dynamic>? account]) async {
     await showDialog<void>(
+      animationStyle: AnimationStyle.noAnimation,
       context: context,
       builder: (context) =>
           AccountDialog(session: widget.session, account: account),
@@ -702,34 +598,36 @@ class _AccountsPanelState extends State<AccountsPanel> {
         children: [
           FilledButton(
             onPressed: () => edit(),
-            child: const Text('Create staff account'),
+            child: const BilingualCaption(L10n.createStaffAccount),
           ),
-          TextButton(onPressed: reload, child: const Text('Refresh accounts')),
+          TextButton(
+            onPressed: reload,
+            child: const BilingualCaption(L10n.refreshAccounts),
+          ),
         ],
       ),
       FutureBuilder(
         future: accounts,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return const Text(
-              'Accounts unavailable. Verify your session and retry.',
+            return const BilingualText(
+              L10n.accountsUnavailableVerifyYourSessionAndRetry,
             );
           }
           if (!snapshot.hasData) return const LinearProgressIndicator();
+          final rows = snapshot.data!;
+          if (rows.isEmpty) {
+            return const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: BilingualText(
+                L10n.noRecordsFound,
+                textAlign: TextAlign.center,
+              ),
+            );
+          }
           return Column(
-            children: snapshot.data!
-                .map(
-                  (a) => ListTile(
-                    title: Text('${a['display_name']} (${a['username']})'),
-                    subtitle: Text(
-                      '${a['role']} · ${a['active'] ? 'Active' : 'Disabled'}${a['must_change_password'] ? ' · Password change required' : ''}',
-                    ),
-                    trailing: TextButton(
-                      onPressed: () => edit(a),
-                      child: const Text('Manage'),
-                    ),
-                  ),
-                )
+            children: rows
+                .map((a) => AccountRow(account: a, onManage: () => edit(a)))
                 .toList(),
           );
         },
@@ -829,8 +727,11 @@ class _AccountDialogState extends State<AccountDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(
-      widget.account == null ? 'Create staff account' : 'Manage staff account',
+    scrollable: true,
+    title: BilingualText(
+      (widget.account == null
+          ? L10n.createStaffAccount
+          : L10n.manageStaffAccount),
     ),
     content: SizedBox(
       width: 420,
@@ -841,28 +742,42 @@ class _AccountDialogState extends State<AccountDialog> {
             TextField(
               controller: username,
               enabled: widget.account == null && !busy,
-              decoration: const InputDecoration(labelText: 'Username'),
+              decoration: bilingualDecoration(
+                context,
+                InputDecoration(label: BilingualCaption(L10n.username)),
+              ),
             ),
             TextField(
               controller: display,
               enabled: !busy,
-              decoration: const InputDecoration(labelText: 'Display name'),
+              decoration: bilingualDecoration(
+                context,
+                InputDecoration(label: BilingualCaption(L10n.displayName)),
+              ),
             ),
-            DropdownButtonFormField<String>(
+            KarvaanChoiceField<String>(
               initialValue: role,
-              items: [
-                'STAFF',
-                'ADMIN',
-              ].map((r) => DropdownMenuItem(value: r, child: Text(r))).toList(),
+              decoration: bilingualDecoration(
+                context,
+                InputDecoration(label: BilingualCaption(L10n.accountRole)),
+              ),
+              items: ['STAFF', 'ADMIN']
+                  .map(
+                    (r) => DropdownMenuItem(
+                      value: r,
+                      child: BilingualOwnedText(r),
+                    ),
+                  )
+                  .toList(),
               onChanged: busy ? null : (r) => setState(() => role = r!),
             ),
             if (widget.account != null)
               SwitchListTile(
-                title: const Text('Account active'),
+                title: const BilingualText(L10n.accountActive),
                 value: active,
                 onChanged: busy ? null : (v) => setState(() => active = v),
               ),
-            const Text('Office assignments'),
+            const BilingualText(L10n.officeAssignments),
             for (final o in widget.session.profile!['offices'] as List)
               CheckboxListTile(
                 title: Text(o['name']),
@@ -875,17 +790,20 @@ class _AccountDialogState extends State<AccountDialog> {
                             : offices.remove(o['id']),
                       ),
               ),
-            const Text('Staff need at least one office to sign in.'),
+            const BilingualText(L10n.staffNeedAtLeastOneOfficeToSignIn),
             TextField(
               controller: password,
               enabled: !busy,
               obscureText: true,
               enableSuggestions: false,
-              decoration: const InputDecoration(
-                labelText: 'Temporary password (12–128 characters)',
+              decoration: bilingualDecoration(
+                context,
+                InputDecoration(
+                  label: BilingualCaption(L10n.temporaryPasswordCharacters),
+                ),
               ),
             ),
-            if (error != null) Text(error!),
+            if (error != null) BilingualOwnedText(error!),
             if (busy) const LinearProgressIndicator(),
           ],
         ),
@@ -894,16 +812,18 @@ class _AccountDialogState extends State<AccountDialog> {
     actions: [
       TextButton(
         onPressed: busy ? null : () => Navigator.pop(context),
-        child: const Text('Cancel'),
+        child: const BilingualCaption(L10n.cancel),
       ),
       if (widget.account != null)
         TextButton(
           onPressed: busy ? null : () => submit(true),
-          child: const Text('Reset password'),
+          child: const BilingualCaption(L10n.resetPassword),
         ),
       FilledButton(
         onPressed: busy ? null : () => submit(false),
-        child: Text(widget.account == null ? 'Create' : 'Save account'),
+        child: BilingualCaption(
+          (widget.account == null ? L10n.create : L10n.saveAccount),
+        ),
       ),
     ],
   );

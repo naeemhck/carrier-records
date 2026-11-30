@@ -1,5 +1,7 @@
 # Product and output design: Carrier Records
 
+2026-10-13 Karvaan update overrides earlier English-only/global-RTL assumptions: no toggle or global RTL flip. English left, Urdu right when bounded space permits; compact English-over-Urdu stack elsewhere. Urdu font/line-height/joining/mixed text must be visually verified early in UI and PDF. Keep Latin digits and unchanged user values. Cover form decorations, tooltips, validation, status, safe errors, navigation, previews and new export labels using stable semantic keys. Preserve keyboard/focus/accessibility; legacy documents keep original labels/assets.
+
 Version: 1.1 | Specification date: 2026-10-11
 
 Status: Design specification; screens and document generators are not yet implemented.
@@ -183,3 +185,22 @@ Import uses Download template → Choose XLSX → Validate → Preview rows and 
 ## 9. Design verification
 
 Check keyboard-only desktop entry, Android touch entry, field-picker ordering, required-field explanation, mixed cash/offset review, long names, multiple stops, wide exports and multi-page car lists. Verify PDFs visually using rendered pages during implementation. Confirm selected-field parity and privacy in actual XLSX/PDF files, not just screenshots.
+
+## Local GUI restructure (2026-10-14)
+
+Written specification is authoritative for this work. The six glass/standard mockup PNGs are not present in the repository, the two latest attachment folders, or the relevant Downloads inventory; exact filenames were not supplied. No mockup matching is claimed. User explicitly removed the apple-look/apple-motion/archive prerequisite; no skill installation is needed.
+
+Use KarvaanDesign shared tokens: background F4F5F7, white content, ink1D1D1F, secondary646469 (contrast-adjusted), accent0E7A3D; 8px spacing, panel22/card18/control12 radii. Glass is bounded and limited to navigation/action layers, with opaque high-contrast/accessibility/reduced-motion fallback. Forms and financial values stay opaque. Stacked English semibold/Urdu regular uses existing fonts/catalogue, global LTR, Urdu-only RTL, minimum12px Urdu before scaling, Latin identifiers/digits.
+
+Persistent grouped navigation lives outside the existing child navigator. Narrow layout exposes the same permitted destinations in an immediate overlay. Existing account/home and route targets remain available; role changes invalidate guarded workspace contents. Money starts with the existing scoped paginated trip selection, then the existing trip allocation workflow; it does not fabricate global totals or a new API.
+
+Only the trip-step transition may animate (250ms; reduced-motion immediate). Keep server review, overlap acknowledgements, version/idempotency and busy-dismissal guards unchanged. Existing output v1/v2 renderers and snapshot infrastructure are immutable; a new issued template requiring backend registration is a documented dependency, not authorization to change backend contracts in this presentation task.
+
+The prior monthly-summary gate remains unresolved (p95 5.871856s); GUI changes must be measured separately and must not be presented as fixing it. T19 owner acceptance/waivers remain recorded as such. T20 remains TODO.
+
+Documents navigation opens the existing authorized issued-document list directly, with an Outputs/presets configuration action and unchanged supersession/export callbacks. All use the same guarded child navigator and existing repositories. Native navigation may scroll in short Windows viewports; keyboard/test input must bring the control into view rather than clicking through the footer.
+
+## Typography hierarchy clarification — 2026-10-17
+User selected typography-only with stacked labels retained; whole-page RTL/language toggle is not implemented by this task. KarvaanTypography owns UI logical-pixel roles: one hero figure30, screen22, section16/15, body13, caption12, micro11. Urdu floor44/3 logical pixels (11pt equivalent), natural bundled font metrics and normal accessibility scaling. Caption labels follow canonical figures; one hero per primary view, other totals headline20 maximum. Original catalogue/glossary and immutable document typography remain unchanged. Evidence: docs/karvaan-typography-evidence.md.
+
+2026-10-19 typography follow-up verified locally: screen22/section16/body13/caption12/micro11 and one30px canonical hero, with independent supporting balances. Bilingual labels wrap explicitly instead of inheriting toolbar no-wrap. Action captions preserve foreground; trip validation action area remains bounded/scrollable at large text. Stacked presentation retained; existing toolbar1.34 clamp, narrow scrolling and route wrapping are documented review constraints. Full224Flutter/analyzer clean; no renderer/assets/catalogue/business/backend changes. See docs/karvaan-typography-evidence.md.
