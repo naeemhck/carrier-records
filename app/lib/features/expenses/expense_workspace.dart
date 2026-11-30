@@ -767,6 +767,7 @@ class ExpenseEntry extends StatefulWidget {
     required this.guard,
     this.picker,
     this.initialDraft,
+    this.initialTrip,
   });
   final ExpenseCommands expenses;
   final FinancialCommands finance;
@@ -775,7 +776,7 @@ class ExpenseEntry extends StatefulWidget {
   final List<Map<String, dynamic>> offices;
   final ExpenseGuard guard;
   final ReceiptPicker? picker;
-  final Map<String, dynamic>? initialDraft;
+  final Map<String, dynamic>? initialDraft, initialTrip;
   @override
   State<ExpenseEntry> createState() => _ExpenseEntryState();
 }
@@ -806,6 +807,25 @@ class _ExpenseEntryState extends State<ExpenseEntry> {
   void initState() {
     super.initState();
     office = widget.offices.firstOrNull?['id'] as String?;
+    final linked = widget.initialTrip;
+    if (linked != null) {
+      trip = linked;
+      owner = linked['owner_id'] as String?;
+      vehicle = MasterRecord({
+        'id': linked['vehicle_id'],
+        'registration': linked['registration'],
+        'current_owner_id': owner,
+      });
+      final assigned = widget.offices.where(
+        (o) =>
+            o['id'] == linked['origin_office_id'] ||
+            o['id'] == linked['destination_office_id'],
+      );
+      if (assigned.length == 1) office = assigned.single['id'] as String;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) reload();
+      });
+    }
     final d = widget.initialDraft;
     if (d != null) {
       final p = Map<String, dynamic>.from(d['payload'] as Map);

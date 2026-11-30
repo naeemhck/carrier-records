@@ -253,10 +253,12 @@ class KarvaanDateField extends StatelessWidget {
     required this.controller,
     required this.label,
     this.onChanged,
+    this.enabled = true,
   });
   final TextEditingController controller;
   final Bilingual label;
   final VoidCallback? onChanged;
+  final bool enabled;
 
   DateTime? get _current {
     final text = controller.text.trim();
@@ -281,6 +283,7 @@ class KarvaanDateField extends StatelessWidget {
   @override
   Widget build(BuildContext context) => TextField(
     controller: controller,
+    enabled: enabled,
     readOnly: true,
     onTap: () => _pick(context),
     decoration: bilingualDecoration(

@@ -52,12 +52,27 @@ class PaymentWorkspace extends StatefulWidget {
     required this.offices,
     required this.initialTrip,
     this.guard = unguardedPayments,
+    this.onReceipt,
+    this.initialPayer,
+    this.initialPayerName,
+    this.initialPayee,
+    this.initialPayeeName,
+    this.initialAction = PaymentAction.receipt,
   });
   final FinancialCommands finance;
   final TripRepository trips;
   final MasterRepository masters;
   final List<Map<String, dynamic>> offices;
   final String initialTrip;
+  final String? initialPayer, initialPayerName, initialPayee, initialPayeeName;
+  final PaymentAction initialAction;
+  final void Function(
+    String event,
+    String payer,
+    String payerName,
+    String date,
+  )?
+  onReceipt;
   final Widget Function(Widget) guard;
   @override
   State<PaymentWorkspace> createState() => _PaymentWorkspaceState();
@@ -75,11 +90,17 @@ class _PaymentWorkspaceState extends State<PaymentWorkspace> {
   bool busy = true, conflict = false;
   String? pendingSignature, pendingRequest;
   Map<String, dynamic>? reviewed;
+  (String, String, String, String)? receipt;
   @override
   void initState() {
     super.initState();
     date.text = DateTime.now().toIso8601String().substring(0, 10);
     office = widget.offices.firstOrNull?['id'] as String?;
+    action = widget.initialAction;
+    payee = widget.initialPayee;
+    payeeName = widget.initialPayeeName;
+    payer = widget.initialPayer;
+    payerName = widget.initialPayerName;
     load(widget.initialTrip);
   }
 
@@ -348,8 +369,20 @@ class _PaymentWorkspaceState extends State<PaymentWorkspace> {
       error = null;
     });
     try {
-      await widget.finance.post(action.key, pendingRequest!, p);
+      final posted = await widget.finance.post(action.key, pendingRequest!, p);
       if (!mounted) return;
+      if (widget.onReceipt != null &&
+          action == PaymentAction.receipt &&
+          posted['record_id'] is String &&
+          p['payer_id'] is String) {
+        final info = (
+          posted['record_id'] as String,
+          p['payer_id'] as String,
+          payerName ?? '',
+          date.text.trim(),
+        );
+        setState(() => receipt = info);
+      }
       pendingSignature = null;
       pendingRequest = null;
       amount.clear();
@@ -849,6 +882,23 @@ class _PaymentWorkspaceState extends State<PaymentWorkspace> {
             BilingualOwnedText(
               error!,
               style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          if (receipt != null)
+            OutlinedButton.icon(
+              onPressed: busy
+                  ? null
+                  : () {
+                      final (event, customer, name, day) = receipt!;
+                      widget.onReceipt!(event, customer, name, day);
+                    },
+              icon: const Icon(Icons.receipt_long_outlined),
+              label: const BilingualCaption(
+                Bilingual(
+                  'payment.createReceipt',
+                  'Create receipt',
+                  'رسید بنائیں',
+                ),
+              ),
             ),
           if (reviewed == null)
             FilledButton(

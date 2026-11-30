@@ -80,6 +80,12 @@ Future<Uint8List> renderOutputPdfV2(Map<String, dynamic> args) async {
         Map<String, dynamic>.from(args['payload'] as Map),
       ),
       base = output.base;
+  final invoice = base.report == 'CUSTOMER_INVOICE' && !base.issued;
+  final language = invoice
+      ? InvoiceLanguage.values.asNameMap()[args['invoice_language']] ??
+            InvoiceLanguage.bilingual
+      : InvoiceLanguage.bilingual;
+  final rtl = language == InvoiceLanguage.urdu;
   pw.Font font(String key) =>
       pw.Font.ttf(ByteData.sublistView(args[key] as Uint8List));
   for (final entry in {
@@ -152,46 +158,52 @@ Future<Uint8List> renderOutputPdfV2(Map<String, dynamic> args) async {
     return pw.Wrap(children: children, runSpacing: 2);
   }
 
+  pw.Widget arabicText(
+    String value, {
+    bool heading = false,
+    PdfColor? color,
+    bool compact = false,
+  }) => pw.Text(
+    value,
+    textDirection: pw.TextDirection.rtl,
+    style: pw.TextStyle(
+      font: heading ? arabicBold : arabic,
+      fontFallback: [regular, math],
+      fontSize: compact
+          ? 9
+          : heading
+          ? 10
+          : 9,
+      height: 1.4,
+      color: color,
+    ),
+    softWrap: true,
+  );
+
   pw.Widget label(FrozenLabel value, {bool heading = false, PdfColor? color}) =>
       pw.Inseparable(
         child: pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          crossAxisAlignment: rtl
+              ? pw.CrossAxisAlignment.end
+              : pw.CrossAxisAlignment.start,
           children: [
-            data(value.en, heading: heading, color: color),
-            pw.Text(
-              value.ur,
-              textDirection: pw.TextDirection.rtl,
-              style: pw.TextStyle(
-                font: heading ? arabicBold : arabic,
-                fontFallback: [regular, math],
-                fontSize: heading ? 10 : 9,
-                height: 1.4,
-                color: color,
-              ),
-              softWrap: true,
-            ),
+            if (language != InvoiceLanguage.urdu)
+              data(value.en, heading: heading, color: color),
+            if (language != InvoiceLanguage.english)
+              arabicText(value.ur, heading: heading, color: color),
           ],
         ),
       );
 
-  /// One-line bilingual pair ("English · اردو") for compact rows: the
-  /// label's two languages share one line instead of stacking, halving
-  /// the row height versus [label].
   pw.Widget inlineLabel(FrozenLabel value, {bool heading = false}) => pw.Wrap(
+    alignment: rtl ? pw.WrapAlignment.end : pw.WrapAlignment.start,
     crossAxisAlignment: pw.WrapCrossAlignment.center,
     children: [
-      data(value.en, heading: heading),
-      pw.Text(' · ', style: pw.TextStyle(font: regular, fontSize: 9)),
-      pw.Text(
-        value.ur,
-        textDirection: pw.TextDirection.rtl,
-        style: pw.TextStyle(
-          font: heading ? arabicBold : arabic,
-          fontFallback: [regular, math],
-          fontSize: 9,
-          height: 1.4,
-        ),
-      ),
+      if (language != InvoiceLanguage.urdu) data(value.en, heading: heading),
+      if (language == InvoiceLanguage.bilingual)
+        pw.Text(' · ', style: pw.TextStyle(font: regular, fontSize: 9)),
+      if (language != InvoiceLanguage.english)
+        arabicText(value.ur, heading: heading, compact: true),
     ],
   );
 
@@ -201,9 +213,17 @@ Future<Uint8List> renderOutputPdfV2(Map<String, dynamic> args) async {
       child: pw.Row(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
-          pw.SizedBox(width: 190, child: inlineLabel(name)),
+          if (rtl)
+            pw.Expanded(
+              child: pw.Align(
+                alignment: pw.Alignment.centerRight,
+                child: data(value),
+              ),
+            ),
+          if (!rtl) pw.SizedBox(width: 190, child: inlineLabel(name)),
           pw.SizedBox(width: 12),
-          pw.Expanded(child: data(value)),
+          if (rtl) pw.SizedBox(width: 190, child: inlineLabel(name)),
+          if (!rtl) pw.Expanded(child: data(value)),
         ],
       ),
     ),
@@ -216,7 +236,8 @@ Future<Uint8List> renderOutputPdfV2(Map<String, dynamic> args) async {
         .firstOrNull;
     if (field == null) return null;
     final text = displayValue(field.type, base.metadata[field.key]);
-    return text.isEmpty ? null : text;
+    if (text.isEmpty) return null;
+    return rtl ? invoiceMetadataInUrdu(key, text) : text;
   }
 
   final scopeParts = [
@@ -232,7 +253,9 @@ Future<Uint8List> renderOutputPdfV2(Map<String, dynamic> args) async {
   final generatedLabel = output.labels['generated_at'];
 
   final document = pw.Document(
-    title: output.titlePair.en,
+    title: language == InvoiceLanguage.urdu
+        ? output.titlePair.ur
+        : output.titlePair.en,
     creator: output.brand.en,
     author: base.metadata['issuer_name'] as String? ?? output.brand.en,
     subject: base.metadata['scope'] as String? ?? '',
@@ -375,9 +398,12 @@ Future<Uint8List> renderOutputPdfV2(Map<String, dynamic> args) async {
           child: inlineLabel(output.frames['summary']!, heading: true),
         ),
         ...body,
-        pw.SizedBox(height: 4),
-        inlineLabel(output.frames['totals']!.values([base.recordCount])),
-        inlineLabel(output.frames['continuation']!),
+        if (base.issued) ...[
+          pw.SizedBox(height: 4),
+          inlineLabel(output.frames['totals']!.values([base.recordCount])),
+        ],
+        if (base.issued || rows.any((row) => row.part > 1))
+          inlineLabel(output.frames['continuation']!),
       ],
     );
   }
@@ -385,12 +411,14 @@ Future<Uint8List> renderOutputPdfV2(Map<String, dynamic> args) async {
   pw.Widget cell(pw.Widget child, {bool money = false}) => pw.Padding(
     padding: const pw.EdgeInsets.all(4),
     child: pw.Align(
-      alignment: money ? pw.Alignment.centerRight : pw.Alignment.centerLeft,
+      alignment: money || rtl
+          ? pw.Alignment.centerRight
+          : pw.Alignment.centerLeft,
       child: child,
     ),
   );
   for (var band = 0; band < bands.length; band++) {
-    final selected = bands[band];
+    final selected = rtl ? bands[band].reversed.toList() : bands[band];
     document.addPage(
       pw.MultiPage(
         pageFormat: base.landscape
@@ -400,30 +428,37 @@ Future<Uint8List> renderOutputPdfV2(Map<String, dynamic> args) async {
         maxPages: 10000,
         header: (context) => pw.Padding(
           padding: const pw.EdgeInsets.only(bottom: 4),
-          child: pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
-            children: [
-              label(output.brand, heading: true, color: green),
-              label(output.titlePair, heading: true),
-              if (base.metadata['document_number'] != null)
-                data(base.metadata['document_number'] as String),
-              if (scopeParts.isNotEmpty) data(scopeParts.join(' · ')),
-              if (generatedAt != null && generatedLabel != null)
-                inlineLabel(
-                  FrozenLabel(
-                    '${generatedLabel.en}: $generatedAt',
-                    '${generatedLabel.ur}: $generatedAt',
+          child: pw.Container(
+            width: double.infinity,
+            child: pw.Column(
+              crossAxisAlignment: rtl
+                  ? pw.CrossAxisAlignment.end
+                  : pw.CrossAxisAlignment.start,
+              children: [
+                label(output.brand, heading: true, color: green),
+                label(output.titlePair, heading: true),
+                if (headerText('document_number') case final value?)
+                  data(value),
+                if (scopeParts.isNotEmpty) data(scopeParts.join(' · ')),
+                if (base.issued &&
+                    generatedAt != null &&
+                    generatedLabel != null)
+                  inlineLabel(
+                    FrozenLabel(
+                      '${generatedLabel.en}: $generatedAt',
+                      '${generatedLabel.ur}: $generatedAt',
+                    ),
                   ),
-                ),
-              if (bands.length > 1)
-                label(
-                  output.frames['selected']!.values([
-                    band * bandSize + 1,
-                    band * bandSize + selected.length,
-                    columns.length,
-                  ]),
-                ),
-            ],
+                if (bands.length > 1)
+                  label(
+                    output.frames['selected']!.values([
+                      band * bandSize + 1,
+                      band * bandSize + selected.length,
+                      columns.length,
+                    ]),
+                  ),
+              ],
+            ),
           ),
         ),
         footer: (context) {
@@ -448,7 +483,14 @@ Future<Uint8List> renderOutputPdfV2(Map<String, dynamic> args) async {
                         context.pagesCount,
                       ]),
                     ),
-                    inlineLabel(output.internalUse),
+                    if (base.issued)
+                      inlineLabel(output.internalUse)
+                    else
+                      pw.Flexible(
+                        child: inlineLabel(
+                          output.frames['totals']!.values([base.recordCount]),
+                        ),
+                      ),
                     if (when.isNotEmpty) data('$issuer · $when'),
                   ],
                 ),
@@ -465,7 +507,12 @@ Future<Uint8List> renderOutputPdfV2(Map<String, dynamic> args) async {
         },
         build: (context) => [
           if (band == 0) ...[
-            for (final field in base.fields.where((f) => f.header))
+            for (final field in base.fields.where(
+              (f) =>
+                  f.header &&
+                  (base.issued ||
+                      !{'period', 'document_number'}.contains(f.key)),
+            ))
               if (displayValue(field.type, base.metadata[field.key]).isNotEmpty)
                 for (final chunk in textChunks(
                   // The generated-at metadata value prints human with its
@@ -478,8 +525,12 @@ Future<Uint8List> renderOutputPdfV2(Map<String, dynamic> args) async {
                       : displayValue(field.type, base.metadata[field.key]),
                   500,
                 ))
-                  metadata(output.labels[field.key]!, chunk),
-            metadata(output.frames['offices']!, base.offices.join(', ')),
+                  metadata(
+                    output.labels[field.key]!,
+                    rtl ? invoiceMetadataInUrdu(field.key, chunk) : chunk,
+                  ),
+            if (base.issued)
+              metadata(output.frames['offices']!, base.offices.join(', ')),
             // No date-bases block in the document body (owner directive,
             // reports pass): basis descriptors are internal metadata.
             // Currency and record-count frame rows are also omitted here:
@@ -502,19 +553,35 @@ Future<Uint8List> renderOutputPdfV2(Map<String, dynamic> args) async {
             ),
             defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
             columnWidths: {
-              0: const pw.FixedColumnWidth(35),
+              (rtl ? selected.length : 0): const pw.FixedColumnWidth(35),
               for (var i = 0; i < selected.length; i++)
-                i + 1: singleTable && selected[i].type == 'MONEY'
+                (i + (rtl ? 0 : 1)): singleTable && selected[i].type == 'MONEY'
                     ? const pw.FixedColumnWidth(76)
                     : const pw.FlexColumnWidth(),
             },
             children: [
               pw.TableRow(
                 repeat: true,
+                decoration: invoice
+                    ? const pw.BoxDecoration(
+                        color: PdfColor.fromInt(0xFFEAF0F7),
+                      )
+                    : null,
                 children: [
-                  cell(label(output.frames['row']!, heading: true)),
+                  if (!rtl) cell(label(output.frames['row']!, heading: true)),
                   for (final f in selected)
-                    cell(label(output.labels[f.key]!, heading: true)),
+                    cell(
+                      label(
+                        base.issued
+                            ? output.labels[f.key]!
+                            : FrozenLabel(
+                                output.labels[f.key]!.en.split(' — ').first,
+                                output.labels[f.key]!.ur.split(' — ').first,
+                              ),
+                        heading: true,
+                      ),
+                    ),
+                  if (rtl) cell(label(output.frames['row']!, heading: true)),
                 ],
               ),
               for (final row in rows)
@@ -527,7 +594,7 @@ Future<Uint8List> renderOutputPdfV2(Map<String, dynamic> args) async {
                     ))
                   pw.TableRow(
                     children: [
-                      cell(data(row.label)),
+                      if (!rtl) cell(data(row.label)),
                       for (final f in selected)
                         cell(
                           data(
@@ -538,6 +605,7 @@ Future<Uint8List> renderOutputPdfV2(Map<String, dynamic> args) async {
                           ),
                           money: f.type == 'MONEY',
                         ),
+                      if (rtl) cell(data(row.label)),
                     ],
                   ),
             ],

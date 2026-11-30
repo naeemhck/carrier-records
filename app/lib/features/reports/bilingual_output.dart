@@ -1,5 +1,18 @@
 import 'authorized_output.dart';
 
+enum InvoiceLanguage { english, urdu, bilingual }
+
+String invoiceMetadataInUrdu(String key, String value) =>
+    switch ((key, value)) {
+      ('scope', 'All offices') => 'تمام دفاتر',
+      ('scope', 'Assigned offices') => 'مقررہ دفاتر',
+      ('period', 'Trip lifetime') => 'ٹرپ کی پوری مدت',
+      ('period', 'Lifetime trip — all linked dates; current balances') =>
+        'ٹرپ کی پوری مدت — تمام منسلک تاریخیں؛ موجودہ بقایا رقوم',
+      ('document_number', 'Not issued — preview') => 'پیش منظر — جاری نہیں ہوا',
+      _ => value,
+    };
+
 /// V2 consumes only frozen, authorized presentation. Never reads today's UI catalogue.
 class BilingualOutput {
   BilingualOutput(Map<String, dynamic> raw) {
@@ -131,29 +144,37 @@ class BilingualOutput {
   int get recordCount => base.recordCount;
   List<Map<String, dynamic>> get rows => base.rows;
   List<List<dynamic>> get displayRows => base.displayRows;
-  List<(String, String, String)> get headers => [
+  List<(String, String, String)> get headers => headersFor();
+  List<(String, String, String)> headersFor([
+    InvoiceLanguage language = InvoiceLanguage.bilingual,
+  ]) => [
     for (final f in base.fields.where((f) => f.header))
       (
-        labels[f.key]!.combined,
+        labels[f.key]!.text(language),
         f.type,
         // The generated-at header renders as a human date-time
         // ("20 Oct 2026, 13:16"), never the raw ISO stamp.
         f.key == 'generated_at'
             ? humanTimestampText(displayValue(f.type, base.metadata[f.key]))
+            : language == InvoiceLanguage.urdu
+            ? invoiceMetadataInUrdu(
+                f.key,
+                displayValue(f.type, base.metadata[f.key]),
+              )
             : displayValue(f.type, base.metadata[f.key]),
       ),
-    (frames['offices']!.combined, 'TEXT', base.offices.join(', ')),
+    (frames['offices']!.text(language), 'TEXT', base.offices.join(', ')),
     // No date-bases block in exported documents: the basis descriptors are
     // internal metadata, not document content (owner directive, reports
     // pass). The frozen `dates` validation above still runs unchanged.
     if (base.metadata['supersedes_number'] != null)
       (
-        frames['supersedes']!.combined,
+        frames['supersedes']!.text(language),
         'TEXT',
         base.metadata['supersedes_number'] as String,
       ),
-    (frames['currency']!.combined, 'TEXT', 'PKR'),
-    (frames['records']!.combined, 'INTEGER', base.recordCount.toString()),
+    (frames['currency']!.text(language), 'TEXT', 'PKR'),
+    (frames['records']!.text(language), 'INTEGER', base.recordCount.toString()),
   ];
 }
 
@@ -161,6 +182,11 @@ class FrozenLabel {
   const FrozenLabel(this.en, this.ur);
   final String en, ur;
   String get combined => '$en\n\u2067$ur\u2069';
+  String text(InvoiceLanguage language) => switch (language) {
+    InvoiceLanguage.english => en,
+    InvoiceLanguage.urdu => ur,
+    InvoiceLanguage.bilingual => combined,
+  };
   FrozenLabel values(List<Object> values) {
     var english = en, urdu = ur;
     for (var i = 0; i < values.length; i++) {

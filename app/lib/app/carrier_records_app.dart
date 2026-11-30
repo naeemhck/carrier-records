@@ -30,7 +30,7 @@ class CarrierRecordsApp extends StatefulWidget {
     super.key,
     this.session,
     this.setupError,
-    this.startOnDashboard = false,
+    this.startOnDashboard = true,
   });
   final bool startOnDashboard;
   final StaffSession? session;

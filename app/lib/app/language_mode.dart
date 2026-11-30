@@ -73,15 +73,33 @@ class LanguageModeStore {
 }
 
 /// Rebuilds [builder] whenever the display language changes.
+class PreviewLanguageScope extends InheritedWidget {
+  const PreviewLanguageScope({
+    super.key,
+    required this.mode,
+    required super.child,
+  });
+
+  final KarvaanLanguageMode mode;
+
+  @override
+  bool updateShouldNotify(PreviewLanguageScope oldWidget) =>
+      mode != oldWidget.mode;
+}
+
 class LanguageModeBuilder extends StatelessWidget {
   const LanguageModeBuilder({super.key, required this.builder});
   final Widget Function(BuildContext context, KarvaanLanguageMode mode) builder;
   @override
-  Widget build(BuildContext context) =>
-      ValueListenableBuilder<KarvaanLanguageMode>(
-        valueListenable: LanguageModeStore.instance.mode,
-        builder: (context, mode, _) => builder(context, mode),
-      );
+  Widget build(BuildContext context) {
+    final preview = context
+        .dependOnInheritedWidgetOfExactType<PreviewLanguageScope>();
+    if (preview != null) return builder(context, preview.mode);
+    return ValueListenableBuilder<KarvaanLanguageMode>(
+      valueListenable: LanguageModeStore.instance.mode,
+      builder: (context, mode, _) => builder(context, mode),
+    );
+  }
 }
 
 /// The language switch as a segmented control (Account settings). Each

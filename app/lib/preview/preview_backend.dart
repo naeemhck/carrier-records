@@ -6,7 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../features/auth/public_config.dart';
 import '../features/auth/secure_session_storage.dart';
 import '../features/auth/staff_session.dart';
-import '../features/reports/report_repository.dart';
+import 'preview_outputs.dart';
 
 /// Design-preview backend: answers the app's read RPCs with synthetic
 /// records so every screen can be reviewed without a Supabase project.
@@ -51,19 +51,23 @@ class PreviewBackend extends http.BaseClient {
     'list_trips' => _listTrips(params),
     'get_trip_detail' => _tripDetail('${params['trip_id']}'),
     'get_trip_history' => {'rows': const []},
-    'get_trip_financials' => {
-      'scope': 'TRIP',
-      'complete': true,
-      'balances': const [],
-      'claims': const [],
-    },
+    'get_trip_financials' => _tripFinancials(params['trip_id']),
     'list_financial_history' => {'rows': const []},
     'get_scoped_report' => _report('${params['report_kind']}', params),
     'list_master_records' => _masters('${params['kind']}'),
     'list_expenses' => _expenses,
     'list_issued_documents' => {'rows': _documents, 'has_more': false},
+    'get_output_catalogue' => PreviewOutputs.catalogue(
+      params['report_kind'] as String,
+      params['recipient_kind'] as String,
+    ),
+    'prepare_output' => PreviewOutputs.prepare(params),
+    'prepare_output_export' => PreviewOutputs.prepare(
+      params['command'] as Map,
+      export: true,
+    ),
     'list_output_presets' => const [],
-    'list_output_receipts' => const [],
+    'list_output_receipts' => PreviewOutputs.receipts(params),
     'list_staff_accounts' => const [],
     'get_backup_status' => {
       'outcome': 'SUCCESS',
@@ -92,7 +96,7 @@ class PreviewBackend extends http.BaseClient {
     String? arrival,
     int cars = 6,
   }) => {
-    'id': 'trip-$n',
+    'id': '00000000-0000-4000-8000-${n.toString().padLeft(12, '0')}',
     'trip_number': 'TRP-${n.toString().padLeft(6, '0')}',
     'state': state,
     'load_kind': 'LOADED',
@@ -212,16 +216,68 @@ class PreviewBackend extends http.BaseClient {
   }
 
   Map<String, dynamic> _tripDetail(String id) {
-    final row = _trips.firstWhere(
-      (t) => t['id'] == id,
-      orElse: () => _trips[1],
-    );
+    final row = _trips.firstWhere((t) => t['id'] == id);
+    final vehicle = const {
+      'DEMO-TKA-482': 'vehicle-1',
+      'DEMO-JZ-9031': 'vehicle-2',
+      'DEMO-LES-2207': 'vehicle-3',
+    }[row['registration']];
+    String? officeFor(Object? city) => PreviewOutputs.offices.entries
+        .where((entry) => entry.value == city)
+        .firstOrNull
+        ?.key;
+    final fixture = PreviewOutputs.fixtures
+        .where((f) => f.trip == id)
+        .firstOrNull;
+    Map<String, dynamic> consignment(
+      String id,
+      String party,
+      int fare,
+      int commission,
+      int count,
+    ) => {
+      'id': id,
+      'customer_name': PreviewOutputs.names[party],
+      'customer_id': party,
+      'state': 'ACTIVE',
+      'car_count': count,
+      'quoted_amount': PreviewOutputs.money(fare),
+      'quote_mode': 'DEDUCTED',
+      'commission_method': 'FIXED',
+      'commission_value': PreviewOutputs.money(commission),
+      'customer_charge': PreviewOutputs.money(fare),
+      'commission': PreviewOutputs.money(commission),
+      'owner_entitlement': PreviewOutputs.money(fare - commission),
+      'pickup_stop_id': null,
+      'drop_stop_id': null,
+      'notes': '',
+      'cars': const [],
+    };
+    final consignments = fixture == null
+        ? [
+            consignment('consignment-1', 'party-1', 18000000, 900000, 4),
+            consignment('consignment-2', 'party-2', 13500000, 600000, 3),
+          ]
+        : [
+            consignment(
+              'consignment-1',
+              fixture.customer,
+              fixture.fare,
+              fixture.fare ~/ 10,
+              row['car_count'] as int,
+            ),
+          ];
     return {
       ...row,
+      'vehicle_id': vehicle,
+      'owner_id': PreviewOutputs.names.entries
+          .where((entry) => entry.value == row['owner_name'])
+          .firstOrNull
+          ?.key,
       'version': 3,
       'driver_name': 'Demo Driver',
-      'origin_office_id': 'office-khi',
-      'destination_office_id': 'office-isb',
+      'origin_office_id': officeFor(row['origin_name']),
+      'destination_office_id': officeFor(row['destination_name']),
       'owner_snapshot': {'display_name': row['owner_name']},
       'route_snapshot': {'code': 'KHI-ISB'},
       'notes': '',
@@ -230,124 +286,126 @@ class PreviewBackend extends http.BaseClient {
       'earnings_recognized': row['state'] != 'DRAFT',
       'linked_returns': const [],
       'stops': const [],
-      'consignments': [
-        {
-          'id': 'consignment-1',
-          'customer_name': 'Demo Motors (Pvt) Ltd',
-          'state': 'ACTIVE',
-          'car_count': 4,
-          'quoted_amount': '180000.00',
-          'quote_mode': 'DEDUCTED',
-          'commission_method': 'FIXED',
-          'commission_value': '9000.00',
-          'customer_charge': '180000.00',
-          'commission': '9000.00',
-          'owner_entitlement': '171000.00',
-          'pickup_stop_id': null,
-          'drop_stop_id': null,
-          'notes': '',
-          'cars': const [],
-        },
-        {
-          'id': 'consignment-2',
-          'customer_name': 'ڈیمو آٹوز',
-          'state': 'ACTIVE',
-          'car_count': 3,
-          'quoted_amount': '135000.00',
-          'quote_mode': 'DEDUCTED',
-          'commission_method': 'FIXED',
-          'commission_value': '6000.00',
-          'customer_charge': '135000.00',
-          'commission': '6000.00',
-          'owner_entitlement': '129000.00',
-          'pickup_stop_id': null,
-          'drop_stop_id': null,
-          'notes': '',
-          'cars': const [],
-        },
-      ],
+      'consignments': consignments,
       'can_cancel_consignment': false,
       'totals': {
-        'customer_charge': '315000.00',
-        'commission': '15000.00',
-        'owner_entitlement': '300000.00',
-        'car_count': 7,
+        'customer_charge': fixture == null
+            ? '315000.00'
+            : PreviewOutputs.money(fixture.fare),
+        'commission': fixture == null
+            ? '15000.00'
+            : PreviewOutputs.money(fixture.fare ~/ 10),
+        'owner_entitlement': fixture == null
+            ? '300000.00'
+            : PreviewOutputs.money(fixture.fare - fixture.fare ~/ 10),
+        'car_count': fixture == null ? 7 : row['car_count'],
       },
     };
   }
 
-  static const _figures = <String, String>{
-    'customer_fare': '2145000.00',
-    'owner_earnings': '2032500.00',
-    'brokerage': '112500.00',
-    'vehicle_cost': '486200.00',
-    'owner_cost': '401700.00',
-    'operating_profit': '1658800.00',
-    'owner_profit': '1630800.00',
-    'receipts': '1720000.00',
-    'refunds': '0.00',
-    'owner_settled': '1250000.00',
-    'commission_settled': '84000.00',
-    'credit_created': '15000.00',
-    'credit_applied': '0.00',
-    'customer_outstanding': '425000.00',
-    'customer_credit': '15000.00',
-    'custody': '96000.00',
-    'owner_due': '380800.00',
-    'owner_recovery': '0.00',
-    'brokerage_due': '28500.00',
-    'brokerage_recovery': '0.00',
-    'funding_due': '12400.00',
-    'reimbursement_due': '8600.00',
-    'cost_recovery': '0.00',
-    'dispatched': '8',
-    'arrived': '5',
-  };
-
-  Map<String, dynamic> _row(String id, String name, int divisor) => {
-    'id': id,
-    'name': name,
-    'values': {
-      for (final key in reportLabels.keys)
-        key: key == 'dispatched' || key == 'arrived'
-            ? '${int.parse(_figures[key]!) ~/ divisor}'
-            : _scaled(_figures[key]!, divisor),
-    },
-  };
-
-  /// Presentation-only sample scaling on integer paisa; never a ledger rule.
-  static String _scaled(String amount, int divisor) {
-    final parts = amount.split('.');
-    final paisa =
-        (BigInt.parse(parts[0]) * BigInt.from(100) + BigInt.parse(parts[1])) ~/
-        BigInt.from(divisor);
-    return '${paisa ~/ BigInt.from(100)}.${(paisa % BigInt.from(100)).toString().padLeft(2, '0')}';
+  Map<String, dynamic> _tripFinancials(Object? id) {
+    final fixture = PreviewOutputs.fixtures
+        .where((f) => f.trip == id)
+        .firstOrNull;
+    Map<String, dynamic> balance(String purpose, String party, int amount) => {
+      'account_purpose': purpose,
+      'party_id': party,
+      'balance': amount < 0
+          ? '-${PreviewOutputs.money(-amount)}'
+          : PreviewOutputs.money(amount),
+    };
+    return {
+      'scope': 'TRIP',
+      'complete': true,
+      'balances': [
+        if (fixture != null) ...[
+          balance(
+            'CUSTOMER_RECEIVABLE',
+            fixture.customer,
+            fixture.fare - fixture.paid,
+          ),
+          balance(
+            'OWNER_PAYABLE',
+            fixture.owner,
+            -(fixture.fare - fixture.fare ~/ 10),
+          ),
+          balance('CUSTODY_RECEIVABLE', fixture.broker, fixture.paid),
+        ],
+      ],
+      'claims': [
+        if (fixture != null)
+          {
+            'account_purpose': 'CUSTOMER_RECEIVABLE',
+            'party_id': fixture.customer,
+            'consignment_id': 'consignment-1',
+            'line_id': '00000000-0000-4000-8000-000000000001',
+            'effective_date': fixture.day,
+            'remaining': PreviewOutputs.money(fixture.fare - fixture.paid),
+            'version': 1,
+          },
+      ],
+    };
   }
 
   Map<String, dynamic> _report(String kind, Map<String, dynamic> params) {
     final filters = (params['filters'] as Map?) ?? const {};
-    final claims = kind == 'CLAIMS';
+    final kindForOutput = switch (kind) {
+      'CLAIMS' => 'CUSTOMER_STATEMENT',
+      'MONTHLY_OWNER' => 'OWNER_STATEMENT',
+      _ => kind,
+    };
+    Map<String, dynamic> read(String recipient, [String? party]) =>
+        PreviewOutputs.prepare({
+          'report_kind': kindForOutput,
+          'recipient_kind': recipient,
+          'recipient_id': party,
+          'filters': filters,
+          'field_order': PreviewOutputs.catalogue(
+            kindForOutput,
+            recipient,
+          )['defaults'],
+        });
+    final data = read('INTERNAL');
+    final rows = <Map<String, dynamic>>[];
+    if (kind == 'CLAIMS' || kind == 'MONTHLY_OWNER') {
+      for (final entry in PreviewOutputs.names.entries) {
+        final isCustomer = ['party-1', 'party-2'].contains(entry.key);
+        final isBroker = entry.key == 'party-6';
+        if (kind == 'MONTHLY_OWNER' && (isCustomer || isBroker)) continue;
+        final scoped = read(
+          isCustomer
+              ? 'CUSTOMER'
+              : isBroker
+              ? 'BROKER'
+              : 'OWNER',
+          entry.key,
+        );
+        if (scoped['row_count'] == 0) continue;
+        rows.add({
+          'id': entry.key,
+          'name': entry.value,
+          'values': scoped['totals'],
+        });
+      }
+    } else {
+      for (final row in data['rows'] as List) {
+        rows.add({
+          'id': row['record_name'],
+          'name': row['record_name'],
+          'values': row,
+        });
+      }
+    }
     return {
-      'totals': claims ? const <String, dynamic>{} : _figures,
-      'rows': claims
-          ? [
-              _row('party-1', 'Demo Motors (Pvt) Ltd', 2),
-              _row('party-2', 'ڈیمو آٹوز', 3),
-              _row('party-3', 'Demo Owner A', 4),
-              _row('party-4', 'Demo Broker', 6),
-            ]
-          : [
-              _row('vehicle-1', 'DEMO-TKA-482', 2),
-              _row('vehicle-2', 'DEMO-JZ-9031', 3),
-              _row('vehicle-3', 'DEMO-LES-2207', 6),
-            ],
-      'row_count': claims ? 4 : 3,
+      'totals': data['totals'],
+      'rows': rows,
+      'row_count': rows.length,
       'has_more': false,
-      'scope': 'All offices',
-      'offices': ['Karachi', 'Lahore', 'Islamabad'],
+      'scope': data['metadata']['scope'],
+      'offices': data['metadata']['offices'],
       'period': {'from': filters['from'], 'to': filters['to']},
       'lifetime': kind == 'TRIP_PROFIT',
-      'generated_at': '2026-11-26T07:30:00Z',
+      'generated_at': data['metadata']['generated_at'],
     };
   }
 

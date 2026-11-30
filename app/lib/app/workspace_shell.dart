@@ -1,3 +1,5 @@
+import '../features/finance/payment_workspace.dart';
+import '../features/finance/payment_model.dart';
 import 'karvaan_typography.dart';
 
 import 'package:flutter/material.dart';
@@ -146,18 +148,7 @@ class WorkspaceShell extends StatefulWidget {
 }
 
 class _WorkspaceShellState extends State<WorkspaceShell> {
-  @override
-  void initState() {
-    super.initState();
-    if (widget.startOnDashboard) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted &&
-            widget.session?.profile?['must_change_password'] == false) {
-          open(WorkspaceDestination.dashboard);
-        }
-      });
-    }
-  }
+  String? _openedDashboardFor;
 
   bool collapsed = false;
   WorkspaceDestination? selected;
@@ -173,6 +164,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   Future<void> open(
     WorkspaceDestination destination, {
     String? initialTripId,
+    String? initialStatus,
   }) async {
     final session = widget.session!, p = session.profile!;
     if (!destination.allowed(p['role'] == 'ADMIN')) return;
@@ -197,9 +189,11 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         trips = SupabaseTripRepository(client);
     final documents = DocumentRepository(client);
     final exporter = OutputExportService(ExportRepository(client), documents);
+    late final void Function(String, String, String, String) createReceipt;
     Widget outputPage({
       Map<String, dynamic>? initialCommand,
       String? supersedesId,
+      bool previewOnOpen = false,
     }) => OutputWorkspace(
       commands: OutputRepository(client),
       masters: masters,
@@ -211,17 +205,91 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       exporter: exporter,
       initialCommand: initialCommand,
       supersedesId: supersedesId,
+      previewOnOpen: previewOnOpen,
+      openPartyPayment: (number, party, name, role) async {
+        final navigator = widget.navigatorKey.currentState!;
+        final page = await trips.list(search: number);
+        final match = page.rows
+            .where((r) => r['trip_number'] == number)
+            .firstOrNull;
+        if (!navigator.mounted) return;
+        if (match == null) {
+          ScaffoldMessenger.of(navigator.context).showSnackBar(
+            const SnackBar(content: BilingualText(L10n.noTripsInThisScope)),
+          );
+          return;
+        }
+        await navigator.push<void>(
+          MaterialPageRoute(
+            builder: (_) => guard(
+              PaymentWorkspace(
+                finance: FinancialRepository(client),
+                trips: trips,
+                masters: masters,
+                offices: offices,
+                initialTrip: match['id'] as String,
+                initialPayer: role == 'OWNER' ? null : party,
+                initialPayerName: role == 'OWNER' ? null : name,
+                initialPayee: role == 'OWNER' ? party : null,
+                initialPayeeName: role == 'OWNER' ? name : null,
+                initialAction: switch (role) {
+                  'OWNER' => PaymentAction.owner,
+                  'BROKER' => PaymentAction.transfer,
+                  _ => PaymentAction.receipt,
+                },
+                onReceipt: createReceipt,
+              ),
+            ),
+          ),
+        );
+      },
     );
-    void configure({Map<String, dynamic>? command, String? supersedesId}) {
+    void configure({
+      Map<String, dynamic>? command,
+      String? supersedesId,
+      bool previewOnOpen = false,
+    }) {
       widget.navigatorKey.currentState!.push<void>(
         MaterialPageRoute(
           builder: (_) => guard(
-            outputPage(initialCommand: command, supersedesId: supersedesId),
+            outputPage(
+              initialCommand: command,
+              supersedesId: supersedesId,
+              previewOnOpen: previewOnOpen,
+            ),
           ),
         ),
       );
     }
 
+    createReceipt = (event, payer, name, date) => configure(
+      previewOnOpen: true,
+      command: {
+        'report_kind': 'PAYMENT_RECEIPT',
+        'recipient_kind': 'CUSTOMER',
+        'recipient_id': payer,
+        'recipient_name': name,
+        'event_id': event,
+        'event_name': date,
+        'filters': {'from': date, 'to': date},
+      },
+    );
+    Future<void> recordTripExpense(Map<String, dynamic> trip) =>
+        widget.navigatorKey.currentState!.push<void>(
+          MaterialPageRoute(
+            builder: (_) => guard(
+              ExpenseEntry(
+                expenses: ExpenseRepository(client),
+                finance: FinancialRepository(client),
+                trips: trips,
+                masters: masters,
+                offices: offices,
+                guard: guard,
+                initialTrip: trip,
+              ),
+            ),
+          ),
+        );
     Widget expensesPage() => ExpenseWorkspace(
       expenses: ExpenseRepository(client),
       finance: FinancialRepository(client),
@@ -241,6 +309,20 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       finance: FinancialRepository(client),
       moneyMode: moneyMode,
       initialTripId: initialTripId,
+      initialStatus: initialStatus,
+      onTripExpense: recordTripExpense,
+      onInvoice: (id, number, customer, name) => configure(
+        previewOnOpen: true,
+        command: {
+          'report_kind': 'CUSTOMER_INVOICE',
+          'recipient_kind': 'CUSTOMER',
+          'recipient_id': customer,
+          'recipient_name': name,
+          'trip_name': number,
+          'filters': {'trip_id': id},
+        },
+      ),
+      onReceipt: createReceipt,
       onExpenses: () => widget.navigatorKey.currentState!.push<void>(
         MaterialPageRoute(builder: (_) => guard(expensesPage())),
       ),
@@ -251,6 +333,28 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       // money-mode trip list one tap away inside it.
       WorkspaceDestination.money => MoneyWorkspace(
         reports: ReportRepository(client),
+        onPartyStatement: (kind, party, name, filters) {
+          widget.navigatorKey.currentState!.push<void>(
+            MaterialPageRoute(
+              builder: (_) => guard(
+                outputPage(
+                  previewOnOpen: true,
+                  initialCommand: {
+                    'report_kind': kind,
+                    'recipient_kind': switch (kind) {
+                      'OWNER_STATEMENT' => 'OWNER',
+                      'BROKER_MONTHLY' => 'BROKER',
+                      _ => 'CUSTOMER',
+                    },
+                    'recipient_id': party,
+                    'recipient_name': name,
+                    'filters': filters,
+                  },
+                ),
+              ),
+            ),
+          );
+        },
         onViewTrips: () => widget.navigatorKey.currentState!.push<void>(
           MaterialPageRoute(builder: (_) => guard(tripsPage(moneyMode: true))),
         ),
@@ -266,7 +370,10 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         onViewTrips: (id) =>
             open(WorkspaceDestination.trips, initialTripId: id),
         guard: guard,
-        outputs: outputPage(),
+        buildOutput: (command) => outputPage(initialCommand: command),
+        onTripRegister: (state) =>
+            open(WorkspaceDestination.trips, initialStatus: state),
+        showOfficeWorklist: true,
       ),
       WorkspaceDestination.documents => DocumentWorkspace(
         commands: documents,
@@ -317,7 +424,21 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       builder: (context, _) {
         final p = session.profile;
         if (p == null || p['must_change_password'] != false) {
+          _openedDashboardFor = null;
           return widget.child;
+        }
+        final activeUser = p['id']?.toString();
+        if (widget.startOnDashboard &&
+            activeUser != null &&
+            _openedDashboardFor != activeUser) {
+          _openedDashboardFor = activeUser;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted &&
+                session.profile?['id']?.toString() == activeUser &&
+                session.profile?['must_change_password'] == false) {
+              open(WorkspaceDestination.dashboard);
+            }
+          });
         }
         final admin = p['role'] == 'ADMIN';
         final destinations = WorkspaceDestination.values

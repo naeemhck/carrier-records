@@ -18,9 +18,17 @@ class MoneyWorkspace extends StatefulWidget {
     super.key,
     required this.reports,
     required this.onViewTrips,
+    this.onPartyStatement,
   });
   final ReportCommands reports;
   final VoidCallback onViewTrips;
+  final void Function(
+    String kind,
+    String party,
+    String name,
+    Map<String, dynamic> filters,
+  )?
+  onPartyStatement;
   @override
   State<MoneyWorkspace> createState() => _MoneyWorkspaceState();
 }
@@ -93,6 +101,43 @@ class _MoneyWorkspaceState extends State<MoneyWorkspace> {
         ),
     ],
   );
+
+  Future<void> openParty(Map row) async {
+    final callback = widget.onPartyStatement;
+    final id = row['id'];
+    if (callback == null || id is! String) return;
+    final values = row['values'] as Map;
+    final name = row['name'] as String;
+    final options = [
+      if (_nonZero(values['customer_outstanding']))
+        (
+          'CUSTOMER_STATEMENT',
+          L10n.customerOutstanding,
+          values['customer_outstanding'],
+        ),
+      if (_nonZero(values['owner_due']))
+        ('OWNER_STATEMENT', L10n.settlementsDue, values['owner_due']),
+      if (_nonZero(values['custody']))
+        ('BROKER_MONTHLY', L10n.moneyHeld, values['custody']),
+    ];
+    final kind = await showDialog<String>(
+      context: context,
+      builder: (dialog) => SimpleDialog(
+        title: Text(name),
+        children: [
+          for (final (kind, label, amount) in options)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialog, kind),
+              child: BilingualInlineLine(
+                label,
+                value: Bilingual.data(displayField('MONEY', amount)),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (mounted && kind != null) callback(kind, id, name, _filters);
+  }
 
   Widget _partyTable() => FutureBuilder<Map<String, dynamic>>(
     future: claims,
@@ -178,7 +223,9 @@ class _MoneyWorkspaceState extends State<MoneyWorkspace> {
                 cells: [
                   DataCell(
                     Text((r['name'] ?? '').toString()),
-                    onTap: widget.onViewTrips,
+                    onTap: widget.onPartyStatement == null
+                        ? widget.onViewTrips
+                        : () => openParty(r),
                   ),
                   for (final key in [
                     'customer_outstanding',

@@ -125,10 +125,23 @@ class TripWorkspace extends StatefulWidget {
     this.moneyMode = false,
     this.onExpenses,
     this.initialTripId,
+    this.initialStatus,
+    this.onTripExpense,
+    this.onInvoice,
+    this.onReceipt,
   });
   final Future<void> Function()? onExpenses;
   final bool moneyMode;
-  final String? initialTripId;
+  final String? initialTripId, initialStatus;
+  final Future<void> Function(Map<String, dynamic>)? onTripExpense;
+  final void Function(
+    String trip,
+    String tripNumber,
+    String customer,
+    String customerName,
+  )?
+  onInvoice;
+  final void Function(String, String, String, String)? onReceipt;
   final TripRepository repository;
   final MasterRepository masters;
   final List<Map<String, dynamic>> offices;
@@ -181,6 +194,7 @@ class _TripWorkspaceState extends State<TripWorkspace> {
   @override
   void initState() {
     super.initState();
+    status = widget.initialStatus;
     page = fetch();
     final requested = widget.initialTripId;
     if (requested != null) {
@@ -268,6 +282,8 @@ class _TripWorkspaceState extends State<TripWorkspace> {
     canReturn: (o) => widget.offices.any((a) => a['id'] == o),
     onEdit: edit,
     onExpenses: widget.onExpenses,
+    onTripExpense: widget.onTripExpense,
+    onInvoice: widget.onInvoice,
     guard: widget.guard,
     embedded: embedded,
     onClose: onClose,
@@ -299,6 +315,7 @@ class _TripWorkspaceState extends State<TripWorkspace> {
                   masters: widget.masters,
                   offices: widget.offices,
                   initialTrip: id,
+                  onReceipt: widget.onReceipt,
                 ),
               ),
             ),
@@ -367,6 +384,7 @@ class _TripWorkspaceState extends State<TripWorkspace> {
               masters: widget.masters,
               offices: widget.offices,
               initialTrip: id,
+              onReceipt: widget.onReceipt,
               guard: widget.guard,
             ),
           ),
@@ -589,7 +607,11 @@ class _TripWorkspaceState extends State<TripWorkspace> {
           children: [
             if (settled)
               BilingualText(
-                L10n.settled,
+                const Bilingual(
+                  'trip.customerCleared',
+                  'Customer balance cleared',
+                  'گاہک کا بقایا ادا ہو گیا',
+                ),
                 style: Theme.of(context).textTheme.headlineSmall
                     ?.copyWith(color: KarvaanDesign.accent),
               )
@@ -1335,7 +1357,14 @@ class _OutstandingCell extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (settled)
-            BilingualText(L10n.settled, style: figureStyle)
+            BilingualText(
+              const Bilingual(
+                'trip.customerCleared',
+                'Customer balance cleared',
+                'گاہک کا بقایا ادا ہو گیا',
+              ),
+              style: figureStyle,
+            )
           else
             KarvaanFigure(displayMoney(value), style: figureStyle),
           const SizedBox(height: 4),
@@ -2506,11 +2535,21 @@ class TripDetail extends StatefulWidget {
     this.onPayments,
     this.onCorrections,
     this.onExpenses,
+    this.onTripExpense,
+    this.onInvoice,
     this.embedded = false,
     this.onClose,
   });
   final TripRepository repository;
   final Future<void> Function()? onPayments, onCorrections, onExpenses;
+  final Future<void> Function(Map<String, dynamic>)? onTripExpense;
+  final void Function(
+    String trip,
+    String tripNumber,
+    String customer,
+    String customerName,
+  )?
+  onInvoice;
   final Widget Function(Widget) guard;
   final String id;
   final bool saved;
@@ -2640,6 +2679,25 @@ class _TripDetailState extends State<TripDetail> {
         claims.add(c);
       }
     }
+    final balances = (data['balances'] as List? ?? const []).whereType<Map>();
+    final otherBalances = <(Bilingual, String)>[];
+    for (final (purpose, label) in [
+      ('OWNER_PAYABLE', L10n.settlementsDue),
+      ('CUSTODY_RECEIVABLE', L10n.moneyHeld),
+    ]) {
+      final matching = balances.where(
+        (balance) => balance['account_purpose'] == purpose,
+      );
+      if (matching.isEmpty) continue;
+      final amount = matching.fold(
+        BigInt.zero,
+        (sum, balance) => sum + LedgerAmount.fromJson(balance['balance']).paisa,
+      );
+      otherBalances.add((
+        label,
+        displayBalance(purpose, _decimalString(amount)),
+      ));
+    }
     final type = Theme.of(context).textTheme;
     Bilingual claimLabel(Map c) {
       final consignment = consignments
@@ -2674,7 +2732,11 @@ class _TripDetailState extends State<TripDetail> {
             children: [
               if (settled)
                 BilingualText(
-                  L10n.settled,
+                  const Bilingual(
+                    'trip.customerCleared',
+                    'Customer balance cleared',
+                    'گاہک کا بقایا ادا ہو گیا',
+                  ),
                   style: type.headlineSmall?.copyWith(
                     color: KarvaanDesign.accent,
                   ),
@@ -2691,6 +2753,11 @@ class _TripDetailState extends State<TripDetail> {
             ],
           ),
         ),
+        for (final (label, amount) in otherBalances)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: BilingualInlineLine(label, value: Bilingual.data(amount)),
+          ),
         if (claims.isNotEmpty && widget.onPayments != null) ...[
           const SizedBox(height: 8),
           for (final c in claims)
@@ -2812,13 +2879,15 @@ class _TripDetailState extends State<TripDetail> {
                         .toString(),
                   ),
                   destination: (r['destination_name'] ?? '').toString(),
-                  destinationMeta: displayTimestamp(
-                    (r['arrival_date'] ??
-                            r['dispatch_date'] ??
-                            r['planned_dispatch_date'] ??
-                            '')
-                        .toString(),
-                  ),
+                  destinationMeta: r['arrival_date'] == null
+                      ? r['state'] == 'DISPATCHED'
+                            ? const Bilingual(
+                                'trip.awaitingArrival',
+                                'Awaiting arrival',
+                                'آمد کا انتظار',
+                              ).inMode(LanguageModeStore.instance.mode.value)
+                            : ''
+                      : displayTimestamp(r['arrival_date']),
                   stopDots: stops.length,
                 ),
                 const SizedBox(height: 12),
@@ -3033,6 +3102,26 @@ class _TripDetailState extends State<TripDetail> {
                               ),
                           ],
                         ),
+                        if (widget.onInvoice != null &&
+                            c['state'] != 'CANCELLED' &&
+                            r['earnings_recognized'] == true &&
+                            c['customer_id'] is String)
+                          TextButton.icon(
+                            onPressed: () => widget.onInvoice!(
+                              widget.id,
+                              r['trip_number'] as String,
+                              c['customer_id'] as String,
+                              c['customer_name'] as String,
+                            ),
+                            icon: const Icon(Icons.description_outlined),
+                            label: const BilingualCaption(
+                              Bilingual(
+                                'trip.createInvoice',
+                                'Create invoice',
+                                'بل بنائیں',
+                              ),
+                            ),
+                          ),
                         BilingualInlineLine(
                           L10n.brokerLine,
                           value: c['broker_name'] == null
@@ -3129,9 +3218,19 @@ class _TripDetailState extends State<TripDetail> {
               Align(
                 alignment: Alignment.centerLeft,
                 child: OutlinedButton.icon(
-                  onPressed: widget.onExpenses,
+                  onPressed: widget.onTripExpense == null
+                      ? widget.onExpenses
+                      : () => widget.onTripExpense!(r),
                   icon: const Icon(Icons.receipt_long_outlined),
-                  label: const BilingualCaption(L10n.expensesAndReimbursements),
+                  label: BilingualCaption(
+                    widget.onTripExpense == null
+                        ? L10n.expensesAndReimbursements
+                        : const Bilingual(
+                            'trip.recordExpense',
+                            'Record trip expense',
+                            'ٹرپ کا خرچ درج کریں',
+                          ),
+                  ),
                 ),
               ),
             if (tab == 3)
@@ -3220,6 +3319,8 @@ class _TripDetailState extends State<TripDetail> {
           canReturn: widget.canReturn,
           onEdit: widget.onEdit,
           onExpenses: widget.onExpenses,
+          onTripExpense: widget.onTripExpense,
+          onInvoice: widget.onInvoice,
           finance: widget.finance,
           guard: widget.guard,
         ),

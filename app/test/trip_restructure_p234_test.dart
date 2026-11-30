@@ -180,7 +180,7 @@ void main() {
     );
     expect(find.text(L10n.readMore.en, skipOffstage: false), findsNothing);
     // Zero outstanding renders the settled zero-state wording, not PKR 0.00.
-    expect(cardText(L10n.settled.en), findsOneWidget);
+    expect(cardText('Customer balance cleared'), findsOneWidget);
     expect(find.text('PKR 0.00', skipOffstage: false), findsNothing);
     // Filter chips drive the status filter; All clears it. The chips sit
     // in the fixed toolbar area, always reachable above the results.
@@ -224,7 +224,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(PaperTrailAmount, skipOffstage: false), findsOneWidget);
     expect(cardText('PKR 165,000.00'), findsOneWidget);
-    expect(cardText(L10n.settled.en), findsNothing);
+    expect(cardText('Customer balance cleared'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

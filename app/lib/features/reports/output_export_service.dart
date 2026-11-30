@@ -78,16 +78,15 @@ class OutputExportService {
 
   Future<Uint8List> generate(
     Map<String, dynamic> payload,
-    String format,
-  ) async {
+    String format, {
+    InvoiceLanguage language = InvoiceLanguage.bilingual,
+  }) async {
     validateOutputVersion(payload);
     if (format == 'xlsx') {
-      return compute(
-        payload['template_version'] == 2
-            ? renderOutputXlsxV2
-            : renderOutputXlsx,
-        payload,
-      );
+      if (payload['template_version'] != 2) {
+        return compute(renderOutputXlsx, payload);
+      }
+      return compute(renderOutputXlsxWithLanguage, (payload, language));
     }
     if (format != 'pdf') {
       throw const FormatException('Unsupported file type.');
@@ -96,6 +95,7 @@ class OutputExportService {
         bold = await rootBundle.load('assets/fonts/NotoSans-Bold.ttf');
     final args = <String, dynamic>{
       'payload': payload,
+      'invoice_language': language.name,
       'regular': regular.buffer.asUint8List(
         regular.offsetInBytes,
         regular.lengthInBytes,

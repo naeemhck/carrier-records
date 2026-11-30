@@ -9,12 +9,14 @@ import '../../app/shell_header.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/domain/business_date.dart';
 import '../masters/master_repository.dart';
 import '../trips/trip_repository.dart';
 import '../trips/trip_workspace.dart';
 import 'output_repository.dart';
 import '../../app/karvaan_components.dart';
 import 'authorized_output.dart' show integerKeys, isBalanceDueKey, outputTitles;
+import 'bilingual_output.dart' show InvoiceLanguage, invoiceMetadataInUrdu;
 import 'document_repository.dart';
 import 'document_workspace.dart';
 import 'output_export_service.dart';
@@ -50,6 +52,8 @@ class OutputWorkspace extends StatefulWidget {
     this.exporter,
     this.initialCommand,
     this.supersedesId,
+    this.openPartyPayment,
+    this.previewOnOpen = false,
   });
   final OutputCommands commands;
   final MasterRepository masters;
@@ -61,6 +65,14 @@ class OutputWorkspace extends StatefulWidget {
   final OutputExportService? exporter;
   final Map<String, dynamic>? initialCommand;
   final String? supersedesId;
+  final bool previewOnOpen;
+  final Future<void> Function(
+    String trip,
+    String party,
+    String name,
+    String role,
+  )?
+  openPartyPayment;
   @override
   State<OutputWorkspace> createState() => _OutputWorkspaceState();
 }
@@ -95,14 +107,22 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
   final search = TextEditingController(),
       sheet = TextEditingController(text: 'Records');
   OutputSelection? selection;
+  KarvaanLanguageMode invoiceLanguage = KarvaanLanguageMode.bilingual;
   List<Map<String, dynamic>> presets = [];
   Map<String, dynamic>? preview;
   String? error;
+  Bilingual? validationMessage;
   bool busy = false;
-  int offset = 0;
+  bool get needsTrip => report == 'TRIP_PROFIT' || report == 'CUSTOMER_INVOICE';
+  bool get needsPayment => report == 'PAYMENT_RECEIPT';
+  String get today => DateTime.now()
+      .toUtc()
+      .add(const Duration(hours: 5))
+      .toIso8601String()
+      .substring(0, 10);
   Map<String, dynamic> get filters => {
-    'from': from.text.trim(),
-    'to': to.text.trim(),
+    'from': needsTrip ? today : from.text.trim(),
+    'to': needsTrip ? today : to.text.trim(),
     'office_id': office,
     'vehicle_id': vehicle,
     'owner_id': owner,
@@ -118,19 +138,29 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
       recipient = initial['recipient_kind'] as String;
       party = initial['recipient_id'] as String?;
       final f = initial['filters'] as Map;
-      from.text = f['from'] as String;
-      to.text = f['to'] as String;
+      from.text = f['from'] as String? ?? from.text;
+      to.text = f['to'] as String? ?? to.text;
       office = f['office_id'] as String?;
       vehicle = f['vehicle_id'] as String?;
       owner = f['owner_id'] as String?;
       trip = f['trip_id'] as String?;
       search.text = f['search'] as String? ?? '';
       event = initial['event_id'] as String?;
-      partyName = 'Saved document recipient';
-      tripName = trip == null ? null : 'Saved document trip';
-      eventName = event == null ? null : 'Saved document payment';
+      partyName =
+          initial['recipient_name'] as String? ??
+          (party == null ? null : 'Saved document recipient');
+      vehicleName = initial['vehicle_name'] as String?;
+      ownerName = initial['owner_name'] as String?;
+      tripName =
+          initial['trip_name'] as String? ??
+          (trip == null ? null : 'Saved document trip');
+      eventName =
+          initial['event_name'] as String? ??
+          (event == null ? null : 'Saved document payment');
     }
-    load();
+    load(restoreInitial: true).then((_) {
+      if (mounted && widget.previewOnOpen && selection != null) prepare();
+    });
   }
 
   @override
@@ -149,7 +179,7 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
     'CUSTOMER_INVOICE' => ['CUSTOMER'],
     _ => ['INTERNAL', 'CUSTOMER', 'OWNER', 'BROKER'],
   };
-  Future<void> load() async {
+  Future<void> load({bool restoreInitial = false}) async {
     setState(() {
       busy = true;
       selection = null;
@@ -166,7 +196,7 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
         presets = p;
         orientation = 'AUTO';
         sheet.text = 'Records';
-        if (widget.initialCommand?['field_order'] != null) {
+        if (restoreInitial && widget.initialCommand?['field_order'] != null) {
           selection!.load(
             (widget.initialCommand!['field_order'] as List).cast<String>(),
           );
@@ -187,7 +217,8 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
   void changed() {
     setState(() {
       preview = null;
-      offset = 0;
+      error = null;
+      validationMessage = null;
     });
   }
 
@@ -229,30 +260,66 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
           eventName = rows['label'];
       }
       preview = null;
+      validationMessage = null;
     });
   }
 
+  Bilingual? validationError() {
+    if (recipient != 'INTERNAL' && party == null) return L10n.selectRecipient;
+    if (needsTrip && trip == null) {
+      return const Bilingual(
+        'output.tripRequired',
+        'Select a trip for this report.',
+        'اس رپورٹ کے لیے ٹرپ منتخب کریں۔',
+      );
+    }
+    if (needsPayment && event == null) return L10n.selectActualPaymentReceipt;
+    if (needsTrip) return null;
+    try {
+      final first = BusinessDate.parse(from.text.trim());
+      final last = BusinessDate.parse(to.text.trim());
+      if (first.compareTo(last) <= 0) return null;
+    } on FormatException {
+      // Both dates are required by the report service.
+    }
+    return const Bilingual(
+      'output.periodInvalid',
+      'Choose a valid start and end date.',
+      'درست ابتدائی اور آخری تاریخ منتخب کریں۔',
+    );
+  }
+
+  Map<String, dynamic> get command => {
+    'report_kind': report,
+    'recipient_kind': recipient,
+    'recipient_id': party,
+    'filters': filters,
+    'field_order': List.of(selection!.order),
+    'format_options': {
+      'orientation': orientation,
+      'sheet_name': sheet.text.trim(),
+    },
+    'preset_id': presetId,
+    'event_id': event,
+  };
+
   Future<void> prepare({int start = 0}) async {
+    final invalid = validationError();
+    if (invalid != null) {
+      setState(() => validationMessage = invalid);
+      return;
+    }
+    final request = command;
     setState(() {
       busy = true;
-      preview = null;
+      validationMessage = null;
+      if (start == 0) preview = null;
       error = null;
-      offset = start;
     });
     try {
       final data = await widget.commands.prepare({
-        'report_kind': report,
-        'recipient_kind': recipient,
-        'recipient_id': party,
-        'filters': filters,
-        'field_order': List.of(selection!.order),
-        'format_options': {
-          'orientation': orientation,
-          'sheet_name': sheet.text.trim(),
-        },
-        'preset_id': presetId,
-        'event_id': event,
-        'page_offset': offset,
+        ...request,
+        'page_offset': start,
       });
       if (mounted) setState(() => preview = data);
     } catch (e) {
@@ -372,6 +439,38 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
   Widget previewPanel() => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
+      if (report == 'CUSTOMER_INVOICE')
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: SizedBox(
+            width: 320,
+            child: KarvaanChoiceField<KarvaanLanguageMode>(
+              initialValue: invoiceLanguage,
+              decoration: bilingualDecoration(
+                context,
+                const InputDecoration(
+                  label: BilingualCaption(
+                    Bilingual(
+                      'invoice.language',
+                      'Invoice language',
+                      'بل کی زبان',
+                    ),
+                  ),
+                ),
+              ),
+              items: [
+                for (final mode in KarvaanLanguageMode.values)
+                  DropdownMenuItem(
+                    value: mode,
+                    child: BilingualText(mode.label),
+                  ),
+              ],
+              onChanged: busy
+                  ? null
+                  : (mode) => setState(() => invoiceLanguage = mode!),
+            ),
+          ),
+        ),
       // Preview header row: the badge (the preview's title) with the
       // download/print actions beside it, not stacked above the document
       // (GUI handoff group 4). The actions wrap under the badge on
@@ -406,20 +505,14 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
                   ),
                 if (widget.exporter != null)
                   OutputFileActions(
+                    key: ValueKey(
+                      report == 'CUSTOMER_INVOICE' ? invoiceLanguage : report,
+                    ),
                     service: widget.exporter!,
-                    load: () => widget.exporter!.live({
-                      'report_kind': report,
-                      'recipient_kind': recipient,
-                      'recipient_id': party,
-                      'filters': filters,
-                      'field_order': List.of(selection!.order),
-                      'format_options': {
-                        'orientation': orientation,
-                        'sheet_name': sheet.text.trim(),
-                      },
-                      'preset_id': presetId,
-                      'event_id': event,
-                    }),
+                    load: () => widget.exporter!.live(command),
+                    invoiceLanguage: report == 'CUSTOMER_INVOICE'
+                        ? InvoiceLanguage.values.byName(invoiceLanguage.name)
+                        : null,
                   ),
               ],
             ),
@@ -427,14 +520,35 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
         ],
       ),
       const SizedBox(height: 12),
-      OutputPreview(
-        data: preview!,
-        onPage: (start) => prepare(start: start),
-        busy: busy,
-        reportKind: report,
+      invoicePreview(
+        OutputPreview(
+          data: preview!,
+          onPage: (start) => prepare(start: start),
+          busy: busy,
+          reportKind: report,
+          onRecordPayment:
+              [
+                    'CUSTOMER_STATEMENT',
+                    'OWNER_STATEMENT',
+                    'BROKER_MONTHLY',
+                  ].contains(report) &&
+                  party != null &&
+                  widget.openPartyPayment != null
+              ? (number) => widget.openPartyPayment!(
+                  number,
+                  party!,
+                  partyName ?? '',
+                  recipient,
+                )
+              : null,
+        ),
       ),
     ],
   );
+
+  Widget invoicePreview(Widget child) => report == 'CUSTOMER_INVOICE'
+      ? PreviewLanguageScope(mode: invoiceLanguage, child: child)
+      : child;
 
   Future<void> manage({
     Map<String, dynamic>? existing,
@@ -485,56 +599,6 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
     final s = selection;
     final current = presets.where((p) => p['id'] == presetId).firstOrNull;
     final wide = MediaQuery.sizeOf(context).width >= 1100;
-    // Generation flow (reports pass): 1 Choose report -> 2 Set period &
-    // record -> 3 Preview. Everything else — fields, order, orientation,
-    // presets — lives under the collapsed Customize section, so the long
-    // always-open settings panel and its crowded bottom bar are gone.
-    Widget stepChip(int number, Bilingual label, {bool active = false}) =>
-        ConstrainedBox(
-          // At phone widths and 200% text the bilingual step label wraps
-          // inside the chip instead of overflowing the stepper row.
-          constraints: const BoxConstraints(maxWidth: 300),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CircleAvatar(
-                radius: 11,
-                backgroundColor: active
-                    ? KarvaanDesign.primary
-                    : KarvaanDesign.muted,
-                child: Text(
-                  '$number',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: active ? Colors.white : KarvaanDesign.ink,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Flexible(child: BilingualCaption(label)),
-            ],
-          ),
-        );
-    final steps = Wrap(
-      spacing: 12,
-      runSpacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        stepChip(1, L10n.chooseReportStep, active: preview == null),
-        const Icon(
-          Icons.arrow_forward,
-          size: 14,
-          color: KarvaanDesign.secondary,
-        ),
-        stepChip(2, L10n.setPeriodRecordStep, active: preview == null),
-        const Icon(
-          Icons.arrow_forward,
-          size: 14,
-          color: KarvaanDesign.secondary,
-        ),
-        stepChip(3, L10n.preview, active: preview != null),
-      ],
-    );
     final chooseReport = KarvaanSection(
       title: L10n.chooseReportStep,
       padding: const EdgeInsets.all(16),
@@ -563,6 +627,8 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
                       setState(() {
                         report = v!;
                         recipient = recipients.first;
+                        trip = tripName = null;
+                        validationMessage = null;
                         party = partyName = event = eventName = null;
                       });
                       load();
@@ -589,6 +655,7 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
                   : (v) {
                       setState(() {
                         recipient = v!;
+                        validationMessage = null;
                         party = partyName = event = eventName = null;
                       });
                       load();
@@ -604,7 +671,14 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
                     : L10n.selectRecipient),
               ),
             ),
-          if (report == 'PAYMENT_RECEIPT')
+          if (needsTrip)
+            OutlinedButton(
+              onPressed: busy ? null : () => pick('TRIP'),
+              child: BilingualCaption(
+                tripName == null ? L10n.selectTrip : Bilingual.data(tripName),
+              ),
+            ),
+          if (needsPayment)
             OutlinedButton(
               onPressed: busy ? null : () => pick('RECEIPT'),
               child: BilingualCaption(
@@ -623,95 +697,116 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
         spacing: 12,
         runSpacing: 12,
         children: [
-          SizedBox(
-            width: 190,
-            child: KarvaanDateField(
-              controller: from,
-              label: L10n.dateFrom,
-              onChanged: changed,
+          if (!needsTrip)
+            SizedBox(
+              width: 190,
+              child: KarvaanDateField(
+                controller: from,
+                label: L10n.dateFrom,
+                onChanged: changed,
+                enabled: !busy,
+              ),
             ),
-          ),
-          SizedBox(
-            width: 190,
-            child: KarvaanDateField(
-              controller: to,
-              label: L10n.dateTo,
-              onChanged: changed,
+          if (!needsTrip)
+            SizedBox(
+              width: 190,
+              child: KarvaanDateField(
+                controller: to,
+                label: L10n.dateTo,
+                onChanged: changed,
+                enabled: !busy,
+              ),
             ),
-          ),
-          SizedBox(
-            width: 200,
-            child: TextField(
-              controller: search,
-              enabled: !busy,
-              decoration: bilingualDecoration(
-                context,
-                InputDecoration(
-                  label: BilingualCaption(L10n.tripVehicleSearch),
+          ExpansionTile(
+            title: const BilingualText(L10n.filters),
+            initiallyExpanded:
+                office != null ||
+                vehicle != null ||
+                owner != null ||
+                search.text.isNotEmpty,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 10,
+                  children: [
+                    SizedBox(
+                      width: 200,
+                      child: TextField(
+                        controller: search,
+                        enabled: !busy,
+                        decoration: bilingualDecoration(
+                          context,
+                          InputDecoration(
+                            label: BilingualCaption(L10n.tripVehicleSearch),
+                          ),
+                        ),
+                        onChanged: (_) => changed(),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 220,
+                      child: KarvaanChoiceField<String>(
+                        key: ValueKey(office),
+                        initialValue: office,
+                        decoration: bilingualDecoration(
+                          context,
+                          InputDecoration(
+                            label: BilingualCaption(L10n.officeScope),
+                          ),
+                        ),
+                        items: [
+                          const DropdownMenuItem<String>(
+                            value: null,
+                            child: BilingualText(L10n.allPermittedOffices),
+                          ),
+                          for (final o in widget.offices)
+                            DropdownMenuItem(
+                              value: o['id'] as String,
+                              child: Text(o['name'] as String),
+                            ),
+                        ],
+                        onChanged: busy
+                            ? null
+                            : (v) => setState(() {
+                                office = v;
+                                preview = null;
+                              }),
+                      ),
+                    ),
+                    OutlinedButton(
+                      onPressed: busy ? null : () => pick('VEHICLE'),
+                      child: BilingualCaption(
+                        (vehicleName != null
+                            ? Bilingual.data(vehicleName)
+                            : L10n.selectVehicle),
+                      ),
+                    ),
+                    OutlinedButton(
+                      onPressed: busy ? null : () => pick('OWNER'),
+                      child: BilingualCaption(
+                        (ownerName != null
+                            ? Bilingual.data(ownerName)
+                            : L10n.selectHistoricalOwner),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: busy
+                          ? null
+                          : () => setState(() {
+                              vehicle = vehicleName = owner = ownerName = null;
+                              office = null;
+                              search.clear();
+                              preview = null;
+                              validationMessage = null;
+                            }),
+                      child: const BilingualCaption(L10n.clearRecordFilters),
+                    ),
+                  ],
                 ),
               ),
-              onChanged: (_) => changed(),
-            ),
-          ),
-          SizedBox(
-            width: 220,
-            child: KarvaanChoiceField<String>(
-              initialValue: office,
-              decoration: bilingualDecoration(
-                context,
-                InputDecoration(label: BilingualCaption(L10n.officeScope)),
-              ),
-              items: [
-                const DropdownMenuItem<String>(
-                  value: null,
-                  child: BilingualText(L10n.allPermittedOffices),
-                ),
-                for (final o in widget.offices)
-                  DropdownMenuItem(
-                    value: o['id'] as String,
-                    child: Text(o['name'] as String),
-                  ),
-              ],
-              onChanged: busy
-                  ? null
-                  : (v) => setState(() {
-                      office = v;
-                      preview = null;
-                    }),
-            ),
-          ),
-          OutlinedButton(
-            onPressed: busy ? null : () => pick('VEHICLE'),
-            child: BilingualCaption(
-              (vehicleName != null
-                  ? Bilingual.data(vehicleName)
-                  : L10n.selectVehicle),
-            ),
-          ),
-          OutlinedButton(
-            onPressed: busy ? null : () => pick('OWNER'),
-            child: BilingualCaption(
-              (ownerName != null
-                  ? Bilingual.data(ownerName)
-                  : L10n.selectHistoricalOwner),
-            ),
-          ),
-          OutlinedButton(
-            onPressed: busy ? null : () => pick('TRIP'),
-            child: BilingualCaption(
-              (tripName != null ? Bilingual.data(tripName) : L10n.selectTrip),
-            ),
-          ),
-          TextButton(
-            onPressed: busy
-                ? null
-                : () => setState(() {
-                    vehicle = vehicleName = owner = ownerName = trip =
-                        tripName = event = eventName = null;
-                    search.clear();
-                    preview = null;
-                  }),
-            child: const BilingualCaption(L10n.clearRecordFilters),
+            ],
           ),
         ],
       ),
@@ -723,7 +818,6 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
         expansionAnimationStyle: AnimationStyle.noAnimation,
         initiallyExpanded: false,
         title: const BilingualText(L10n.customizeSection),
-        subtitle: const BilingualText(L10n.customizeHint),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         children: [
           Column(
@@ -957,7 +1051,11 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
           ),
           child: Row(
             children: [
-              const Spacer(),
+              Expanded(
+                child: validationMessage == null
+                    ? const SizedBox.shrink()
+                    : BilingualText(validationMessage!),
+              ),
               FilledButton(
                 onPressed: busy || s == null ? null : () => prepare(),
                 child: const BilingualCaption(L10n.preview),
@@ -979,7 +1077,7 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(child: steps),
+          const Spacer(),
           if (widget.documents != null)
             TextButton.icon(
               onPressed: () => Navigator.of(context).push(
@@ -1108,6 +1206,7 @@ class OutputPreview extends StatelessWidget {
     required this.onPage,
     required this.busy,
     this.reportKind,
+    this.onRecordPayment,
   });
   final Map<String, dynamic> data;
   final void Function(int) onPage;
@@ -1116,6 +1215,7 @@ class OutputPreview extends StatelessWidget {
   /// The workspace's selected report kind, used for the document title
   /// when the payload does not carry its own (issued snapshots always do).
   final String? reportKind;
+  final ValueChanged<String>? onRecordPayment;
 
   String _headerValue(Map f, Map meta) {
     final raw = meta[f['field_key']];
@@ -1126,6 +1226,9 @@ class OutputPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext c) {
+    final rtlInvoice =
+        c.dependOnInheritedWidgetOfExactType<PreviewLanguageScope>()?.mode ==
+        KarvaanLanguageMode.urdu;
     final fields = (data['fields'] as List).cast<Map>();
     final summaries =
         (data['summary_fields'] as List? ?? data['fields'] as List).cast<Map>();
@@ -1185,12 +1288,33 @@ class OutputPreview extends StatelessWidget {
     // Essential figures first (handoff group 4): the first five non-zero
     // totals in section order; the complete grouped breakdown — zeros
     // included — sits below the records table behind Show details.
+    final primaryKey = switch (kind) {
+      'CUSTOMER_INVOICE' => 'invoice_total',
+      'PAYMENT_RECEIPT' => 'receipt_amount',
+      'CUSTOMER_STATEMENT' => 'customer_outstanding',
+      'OWNER_STATEMENT' => 'owner_due',
+      'BROKER_MONTHLY' => 'brokerage_due',
+      'TRIP_PROFIT' || 'MONTHLY_VEHICLE' => 'operating_profit',
+      _ => null,
+    };
+    double columnWidth(Map field) => switch (field['value_type']) {
+      'INTEGER' || 'BOOLEAN' => 94,
+      'DATE' => 128,
+      'MONEY' => 156,
+      _ =>
+        field['field_key'] == 'notes' || field['field_key'] == 'pickup_drop'
+            ? 240
+            : 165,
+    };
     final essentialKeys = <String>[
+      if (primaryKey != null && totals.containsKey(primaryKey)) primaryKey,
       for (final (_, keys) in _previewTotalSections)
         for (final key in keys)
-          if (totals.containsKey(key) && !isZeroTotal(key)) key,
+          if (key != primaryKey && totals.containsKey(key) && !isZeroTotal(key))
+            key,
       for (final key in totals.keys.map((k) => k as String))
-        if (!{for (final s in _previewTotalSections) ...s.$2}.contains(key) &&
+        if (key != primaryKey &&
+            !{for (final s in _previewTotalSections) ...s.$2}.contains(key) &&
             !isZeroTotal(key))
           key,
     ].take(5).toList();
@@ -1224,7 +1348,12 @@ class OutputPreview extends StatelessWidget {
             BilingualText(title, style: KarvaanTypography.sectionTitle),
             if (meta['document_number'] != null)
               Text(
-                meta['document_number'] as String,
+                rtlInvoice
+                    ? invoiceMetadataInUrdu(
+                        'document_number',
+                        meta['document_number'] as String,
+                      )
+                    : meta['document_number'] as String,
                 style: type.bodySmall,
                 textDirection: TextDirection.ltr,
               ),
@@ -1236,10 +1365,21 @@ class OutputPreview extends StatelessWidget {
               runSpacing: 8,
               children: [
                 for (final f in headerFields)
-                  if (f['field_key'] != 'company_name')
+                  if (![
+                    'company_name',
+                    'document_number',
+                    primaryKey,
+                  ].contains(f['field_key']))
                     BilingualInlineLine(
                       ownedMessage(f['label']),
-                      value: Bilingual.data(_headerValue(f, meta)),
+                      value: Bilingual.data(
+                        rtlInvoice
+                            ? invoiceMetadataInUrdu(
+                                f['field_key'] as String,
+                                _headerValue(f, meta),
+                              )
+                            : _headerValue(f, meta),
+                      ),
                     ),
               ],
             ),
@@ -1256,42 +1396,85 @@ class OutputPreview extends StatelessWidget {
             ],
             if ((data['rows'] as List).isEmpty)
               const BilingualText(L10n.noRecordsInThisPeriodScope),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: DataTable(
-                headingRowHeight: 72 * MediaQuery.textScalerOf(c).scale(1),
-                dataRowMinHeight: 48,
-                dataRowMaxHeight: double.infinity,
-                columns: [
-                  for (final f in columns)
-                    DataColumn(
-                      label: SizedBox(
-                        width: 180,
-                        child: BilingualOwnedCaption(f['label'] as String),
-                      ),
-                    ),
-                ],
-                rows: [
-                  for (final row in data['rows'] as List)
-                    DataRow(
-                      cells: [
-                        for (final f in columns)
-                          DataCell(
-                            SizedBox(
-                              width: 180,
-                              child: Text(
-                                displayField(
-                                  (f['value_type'] ?? 'TEXT') as String,
-                                  row[f['field_key']],
+            if (columns.isNotEmpty && (data['rows'] as List).isNotEmpty)
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Directionality(
+                  textDirection: rtlInvoice
+                      ? TextDirection.rtl
+                      : TextDirection.ltr,
+                  child: DataTable(
+                    columnSpacing: 16,
+                    headingRowColor: kind == 'CUSTOMER_INVOICE'
+                        ? const WidgetStatePropertyAll(
+                            KarvaanDesign.primarySurface,
+                          )
+                        : null,
+                    headingRowHeight: 72 * MediaQuery.textScalerOf(c).scale(1),
+                    dataRowMinHeight: 48,
+                    dataRowMaxHeight: double.infinity,
+                    columns: [
+                      if (onRecordPayment != null)
+                        const DataColumn(label: SizedBox.shrink()),
+                      for (final f in columns)
+                        DataColumn(
+                          numeric:
+                              f['value_type'] == 'MONEY' ||
+                              f['value_type'] == 'INTEGER',
+                          label: SizedBox(
+                            width: columnWidth(f),
+                            child: BilingualOwnedCaption(f['label'] as String),
+                          ),
+                        ),
+                    ],
+                    rows: [
+                      for (final row in data['rows'] as List)
+                        DataRow(
+                          cells: [
+                            if (onRecordPayment != null)
+                              DataCell(
+                                TextButton(
+                                  onPressed:
+                                      (row['trip_number'] ?? row['record_name'])
+                                              is String &&
+                                          row['record_name'] != 'Standalone'
+                                      ? () => onRecordPayment!(
+                                          (row['trip_number'] ??
+                                                  row['record_name'])
+                                              as String,
+                                        )
+                                      : null,
+                                  child: const BilingualCaption(
+                                    Bilingual(
+                                      'money.recordPayment',
+                                      'Record payment',
+                                      'ادائیگی درج کریں',
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
-                          ),
-                      ],
-                    ),
-                ],
+
+                            for (final f in columns)
+                              DataCell(
+                                SizedBox(
+                                  width: columnWidth(f),
+                                  child: Text(
+                                    displayField(
+                                      (f['value_type'] ?? 'TEXT') as String,
+                                      row[f['field_key']],
+                                    ),
+                                    textDirection: f['value_type'] == 'TEXT'
+                                        ? null
+                                        : TextDirection.ltr,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                    ],
+                  ),
+                ),
               ),
-            ),
             // Full totals breakdown below the records table, collapsed
             // behind Show details: every total in its financial section,
             // zeros included — nothing is dropped, it is just not all
@@ -1355,24 +1538,26 @@ class OutputPreview extends StatelessWidget {
               spacing: 8,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                TextButton(
-                  onPressed: busy || offset == 0
-                      ? null
-                      : () => onPage(offset - 50),
-                  child: const BilingualCaption(L10n.previousPreviewPage),
-                ),
+                if (offset > 0 || data['has_more'] == true)
+                  TextButton(
+                    onPressed: busy || offset == 0
+                        ? null
+                        : () => onPage(offset - 50),
+                    child: const BilingualCaption(L10n.previousPreviewPage),
+                  ),
                 BilingualText(
                   L10n.recordsPage.withValues([
                     data['row_count'],
                     offset ~/ 50 + 1,
                   ]),
                 ),
-                TextButton(
-                  onPressed: busy || data['has_more'] != true
-                      ? null
-                      : () => onPage(offset + 50),
-                  child: const BilingualCaption(L10n.nextPreviewPage),
-                ),
+                if (offset > 0 || data['has_more'] == true)
+                  TextButton(
+                    onPressed: busy || data['has_more'] != true
+                        ? null
+                        : () => onPage(offset + 50),
+                    child: const BilingualCaption(L10n.nextPreviewPage),
+                  ),
               ],
             ),
           ],

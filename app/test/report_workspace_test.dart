@@ -38,6 +38,23 @@ class KpiFakeTrips extends FakeTrips {
   }
 }
 
+class PaginatedTrips extends FakeTrips {
+  @override
+  Future<TripPage> list({
+    String search = '',
+    int offset = 0,
+    String? office,
+    String? vehicle,
+    String? state,
+    String? from,
+    String? to,
+  }) async => TripPage('ASSIGNED_OFFICES', [
+    if (state == 'DISPATCHED')
+      for (var i = offset; i < 63 && i < offset + 50; i++)
+        {'id': 'trip-$i', 'trip_number': 'Trip $i', 'state': state},
+  ]);
+}
+
 class ReportsFake implements ReportCommands {
   final offsets = <int>[];
   final filters = <Map<String, dynamic>>[];
@@ -207,6 +224,24 @@ void main() {
       expect(t.takeException(), isNull);
     },
   );
+
+  testWidgets('Dashboard counts in-transit trips across multiple pages', (
+    t,
+  ) async {
+    await t.pumpWidget(
+      MaterialApp(
+        home: ReportWorkspace(
+          reports: ReportsFake(),
+          trips: PaginatedTrips(),
+          masters: FakeMasters(),
+          offices: const [],
+          dashboard: true,
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(t.widget<KpiCard>(find.byType(KpiCard).first).figure, '63');
+  });
 
   testWidgets('Phone KPI tap brings the records into the viewport', (t) async {
     t.view.physicalSize = const Size(390, 700);

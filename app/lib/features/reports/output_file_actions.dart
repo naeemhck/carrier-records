@@ -6,6 +6,7 @@ import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'output_export_service.dart';
+import 'bilingual_output.dart';
 
 abstract interface class OutputDestination {
   Future<bool> save(Uint8List bytes, String format, String name);
@@ -57,10 +58,12 @@ class OutputFileActions extends StatefulWidget {
     required this.service,
     required this.load,
     this.destination,
+    this.invoiceLanguage,
   });
   final OutputExportService service;
   final Future<Map<String, dynamic>> Function() load;
   final OutputDestination? destination;
+  final InvoiceLanguage? invoiceLanguage;
   @override
   State<OutputFileActions> createState() => _OutputFileActionsState();
 }
@@ -76,15 +79,22 @@ class _OutputFileActionsState extends State<OutputFileActions> {
     try {
       final payload = await widget.load();
       final format = operation == 'print' ? 'pdf' : operation;
-      final bytes = await widget.service.generate(payload, format);
+      final bytes = await widget.service.generate(
+        payload,
+        format,
+        language: widget.invoiceLanguage ?? InvoiceLanguage.bilingual,
+      );
       if (!mounted) {
         return;
       }
       final identity = payload['issued'] == true
           ? payload['metadata']['document_number'] as String
           : payload['report_kind'] as String;
+      final languageSuffix = widget.invoiceLanguage == null
+          ? ''
+          : '-${widget.invoiceLanguage!.name}';
       final name =
-          '${identity.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_')}.$format';
+          '${identity.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_')}$languageSuffix.$format';
       final destination = widget.destination ?? NativeOutputDestination();
       final done = operation == 'print'
           ? await destination.print(bytes, name)

@@ -67,6 +67,9 @@ class ReportWorkspace extends StatefulWidget {
     this.dashboard = false,
     this.guard = unguardedTrip,
     this.outputs,
+    this.buildOutput,
+    this.onTripRegister,
+    this.showOfficeWorklist = false,
     this.backupStatus,
     this.onViewTrips,
   });
@@ -77,6 +80,9 @@ class ReportWorkspace extends StatefulWidget {
   final bool dashboard;
   final Widget Function(Widget) guard;
   final Widget? outputs;
+  final Widget Function(Map<String, dynamic>)? buildOutput;
+  final ValueChanged<String>? onTripRegister;
+  final bool showOfficeWorklist;
   final Widget? backupStatus;
   final ValueChanged<String?>? onViewTrips;
   @override
@@ -145,8 +151,8 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
         claims = null;
         kpis = Future.wait([
           widget.reports.report('MONTHLY_VEHICLE', filters),
-          widget.trips.list(state: 'DISPATCHED'),
-          widget.trips.list(state: 'DRAFT'),
+          allTrips('DISPATCHED'),
+          allTrips('DRAFT'),
           widget.trips.list(state: 'ARRIVED'),
         ]);
       } else {
@@ -188,6 +194,29 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
     }
   }
 
+  Widget outputPage() =>
+      widget.buildOutput?.call({
+        'report_kind': switch (kind) {
+          'MONTHLY_OWNER' => 'OWNER_STATEMENT',
+          _ => kind,
+        },
+        'recipient_kind': 'INTERNAL',
+        'filters': Map<String, dynamic>.of(filters),
+        'vehicle_name': vehicleName,
+        'owner_name': ownerName,
+        'trip_name': tripName,
+      }) ??
+      widget.outputs!;
+
+  Future<List<Map<String, dynamic>>> allTrips(String state) async {
+    final rows = <Map<String, dynamic>>[];
+    for (var offset = 0; ; offset += 50) {
+      final result = await widget.trips.list(state: state, offset: offset);
+      rows.addAll(result.rows);
+      if (result.rows.length < 50) return rows;
+    }
+  }
+
   void openReportBuilder() {
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -199,6 +228,7 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
             offices: widget.offices,
             guard: widget.guard,
             outputs: widget.outputs,
+            buildOutput: widget.buildOutput,
           ),
         ),
       ),
@@ -400,8 +430,8 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
       }
       final data = s.data![0] as Map<String, dynamic>;
       final totals = Map<String, dynamic>.from(data['totals'] as Map);
-      final dispatched = (s.data![1] as TripPage).rows;
-      final drafts = (s.data![2] as TripPage).rows;
+      final dispatched = s.data![1] as List<Map<String, dynamic>>;
+      final drafts = s.data![2] as List<Map<String, dynamic>>;
       final arrived = (s.data![3] as TripPage).rows;
       final now = DateTime.now();
       final today =
@@ -481,6 +511,13 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
         const SizedBox(height: 8),
       ];
       final body = <Widget>[
+        if (widget.showOfficeWorklist) ...[
+          officeQueue(drafts, origin: true),
+          const SizedBox(height: 12),
+          officeQueue(dispatched, origin: false),
+          const SizedBox(height: 12),
+        ],
+
         if (drill != null) ...[
           drillPanel(totals, dispatched: dispatched, drafts: drafts),
           const SizedBox(height: 12),
@@ -564,6 +601,34 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
       );
     },
   );
+
+  Widget officeQueue(List<Map<String, dynamic>> trips, {required bool origin}) {
+    final officeNames = widget.offices.map((office) => office['name']).toSet();
+    final matching = trips.where(
+      (row) => officeNames.contains(
+        row[origin ? 'origin_name' : 'destination_name'],
+      ),
+    );
+    return dashboardPanel(
+      title: origin
+          ? const Bilingual(
+              'dashboard.draftsToDispatch',
+              'Drafts to dispatch',
+              'روانگی کے لیے مسودے',
+            )
+          : const Bilingual(
+              'dashboard.awaitingArrival',
+              'Trips awaiting arrival',
+              'آمد کے منتظر ٹرپس',
+            ),
+      icon: origin ? Icons.outbound_outlined : Icons.move_to_inbox_outlined,
+      rows: [
+        for (final row in matching.take(5))
+          panelRow(movementRow(row), onTap: viewTripAction(row)),
+      ],
+      empty: L10n.noTripsInThisScope,
+    );
+  }
 
   /// The headline cards as an even grid: four across on desktop, two by
   /// two on a narrow window, one per row on a phone. Every card in a row
@@ -775,6 +840,12 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
               ),
               const SizedBox(height: 8),
             ],
+            if (widget.onTripRegister != null && (drill == 0 || drill == 3))
+              TextButton(
+                onPressed: () =>
+                    widget.onTripRegister!(drill == 0 ? 'DISPATCHED' : 'DRAFT'),
+                child: const BilingualCaption(L10n.viewTrips),
+              ),
             content,
           ],
         ),
@@ -1520,7 +1591,8 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
             label: const BilingualCaption(L10n.reports),
           ),
         ),
-      if (widget.outputs != null)
+      if (kind != 'CLAIMS' &&
+          (widget.outputs != null || widget.buildOutput != null))
         ShellHeaderAction(
           child: TextButton(
             style: widget.dashboard
@@ -1531,14 +1603,14 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
                 : null,
             onPressed: () => Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => widget.guard(widget.outputs!)),
+              MaterialPageRoute(builder: (_) => widget.guard(outputPage())),
             ),
             child: const BilingualCaption(L10n.createReport),
           ),
           compactChild: IconButton(
             onPressed: () => Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => widget.guard(widget.outputs!)),
+              MaterialPageRoute(builder: (_) => widget.guard(outputPage())),
             ),
             icon: const Icon(Icons.post_add_outlined),
             tooltip: L10n.createReport.inMode(
