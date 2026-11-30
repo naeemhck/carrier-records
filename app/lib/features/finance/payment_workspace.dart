@@ -7,6 +7,9 @@ import '../../app/karvaan_design.dart';
 import '../../app/karvaan_patterns.dart';
 
 import 'package:flutter/material.dart';
+
+import '../../app/task_design.dart';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/domain/business_date.dart';
@@ -63,7 +66,7 @@ class PaymentWorkspace extends StatefulWidget {
   final TripRepository trips;
   final MasterRepository masters;
   final List<Map<String, dynamic>> offices;
-  final String initialTrip;
+  final String? initialTrip;
   final String? initialPayer, initialPayerName, initialPayee, initialPayeeName;
   final PaymentAction initialAction;
   final void Function(
@@ -88,6 +91,8 @@ class _PaymentWorkspaceState extends State<PaymentWorkspace> {
   final names = <String, String>{};
   String? payer, payee, payerName, payeeName, office, error;
   bool busy = true, conflict = false;
+  int _taskStep = 0;
+  String? _postedAmount;
   String? pendingSignature, pendingRequest;
   Map<String, dynamic>? reviewed;
   (String, String, String, String)? receipt;
@@ -101,7 +106,12 @@ class _PaymentWorkspaceState extends State<PaymentWorkspace> {
     payeeName = widget.initialPayeeName;
     payer = widget.initialPayer;
     payerName = widget.initialPayerName;
-    load(widget.initialTrip);
+    final trip = widget.initialTrip;
+    if (trip == null) {
+      busy = false;
+    } else {
+      load(trip);
+    }
   }
 
   @override
@@ -344,6 +354,7 @@ class _PaymentWorkspaceState extends State<PaymentWorkspace> {
       setState(() {
         reviewed = p;
         error = null;
+        _taskStep = 2;
       });
     } catch (e) {
       setState(() {
@@ -371,6 +382,7 @@ class _PaymentWorkspaceState extends State<PaymentWorkspace> {
     try {
       final posted = await widget.finance.post(action.key, pendingRequest!, p);
       if (!mounted) return;
+      _postedAmount = p['amount'] as String;
       if (widget.onReceipt != null &&
           action == PaymentAction.receipt &&
           posted['record_id'] is String &&
@@ -614,332 +626,435 @@ class _PaymentWorkspaceState extends State<PaymentWorkspace> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !busy,
-    child: Scaffold(
-      appBar: AppBar(
-        toolbarHeight: 88 * MediaQuery.textScalerOf(context).scale(1),
-        title: const BilingualText(L10n.paymentsAndAllocations),
-        actions: [
-          IconButton(
-            onPressed: busy ? null : refresh,
-            icon: const Icon(Icons.refresh),
-            tooltip: L10n.reloadBalancesAccessibility,
-          ),
-        ],
+  Widget build(BuildContext context) {
+    final taskView = TaskPresentation.of(context);
+    final overview = <Widget>[
+      const BilingualText(L10n.permittedTripsOnlyNotACompletePartyOrBusiness),
+      const BilingualText(
+        L10n.collectionsHeldFundsOwnerSettlementAndEarningsAreSeparate,
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          const BilingualText(
-            L10n.permittedTripsOnlyNotACompletePartyOrBusiness,
+      _balancesSummary(),
+      if (busy) const LinearProgressIndicator(),
+    ];
+    final people = <Widget>[
+      if (!taskView || widget.initialTrip != null)
+        KarvaanChoiceField<PaymentAction>(
+          initialValue: action,
+          decoration: bilingualDecoration(
+            context,
+            InputDecoration(label: BilingualCaption(L10n.action)),
           ),
-          const BilingualText(
-            L10n.collectionsHeldFundsOwnerSettlementAndEarningsAreSeparate,
-          ),
-          _balancesSummary(),
-          if (busy) const LinearProgressIndicator(),
-          KarvaanChoiceField<PaymentAction>(
-            initialValue: action,
-            decoration: bilingualDecoration(
-              context,
-              InputDecoration(label: BilingualCaption(L10n.action)),
-            ),
-            items: PaymentAction.values
-                .map(
-                  (a) => DropdownMenuItem(
-                    value: a,
-                    child: BilingualOwnedText(a.label),
-                  ),
-                )
-                .toList(),
-            onChanged: busy || pendingRequest != null
-                ? null
-                : (v) => setState(() {
-                    action = v!;
-                    reviewed = null;
-                    for (final r in rows) {
-                      r.target = null;
-                      r.source = null;
-                      r.credit = false;
-                    }
-                  }),
-          ),
-          Wrap(
-            spacing: 16,
-            children: [
-              TextButton(
-                onPressed: busy || pendingRequest != null
-                    ? null
-                    : () => chooseParty(true),
-                child: BilingualCaption(
-                  L10n.payer.withValues([payerName ?? 'Choose']),
+          items: PaymentAction.values
+              .map(
+                (a) => DropdownMenuItem(
+                  value: a,
+                  child: BilingualOwnedText(a.label),
                 ),
+              )
+              .toList(),
+          onChanged: busy || pendingRequest != null
+              ? null
+              : (v) => setState(() {
+                  action = v!;
+                  reviewed = null;
+                  for (final r in rows) {
+                    r.target = null;
+                    r.source = null;
+                    r.credit = false;
+                  }
+                }),
+        ),
+      if (taskView) ...[
+        ChoiceCard(
+          label: TaskCopy.whoGave,
+          icon: Icons.north_east,
+          detail: payerName == null ? null : Text(payerName!),
+          onTap: busy || pendingRequest != null
+              ? null
+              : () => chooseParty(true),
+        ),
+        ChoiceCard(
+          label: TaskCopy.whoReceived,
+          icon: Icons.south_west,
+          detail: payeeName == null ? null : Text(payeeName!),
+          onTap: busy || pendingRequest != null
+              ? null
+              : () => chooseParty(false),
+        ),
+      ] else
+        Wrap(
+          spacing: 16,
+          children: [
+            TextButton(
+              onPressed: busy || pendingRequest != null
+                  ? null
+                  : () => chooseParty(true),
+              child: BilingualCaption(
+                L10n.payer.withValues([payerName ?? 'Choose']),
               ),
-              TextButton(
-                onPressed: busy || pendingRequest != null
-                    ? null
-                    : () => chooseParty(false),
-                child: BilingualCaption(
-                  L10n.recipient.withValues([payeeName ?? 'Choose']),
-                ),
-              ),
-            ],
-          ),
-          KarvaanChoiceField<String>(
-            initialValue: office,
-            decoration: bilingualDecoration(
-              context,
-              InputDecoration(label: BilingualCaption(L10n.recordingOffice)),
             ),
-            items: widget.offices
-                .map(
-                  (o) => DropdownMenuItem(
-                    value: o['id'] as String,
-                    child: Text(o['name'] as String),
-                  ),
-                )
-                .toList(),
-            onChanged: busy || pendingRequest != null
-                ? null
-                : (v) => setState(() {
-                    office = v;
-                    reviewed = null;
-                  }),
-          ),
-          for (final field in [
-            (date, 'Payment date (YYYY-MM-DD)'),
-            (amount, 'Total amount (PKR)'),
-            (reason, 'Reason / reference'),
-          ])
-            TextField(
-              controller: field.$1,
-              style: identical(field.$1, amount)
-                  ? Theme.of(context).textTheme.displaySmall
-                  : Theme.of(context).textTheme.bodyMedium,
-              textDirection: identical(field.$1, amount)
-                  ? TextDirection.ltr
-                  : null,
-              enabled: !busy && pendingRequest == null,
-              decoration: bilingualDecoration(
-                context,
-                InputDecoration(label: BilingualOwnedCaption(field.$2)),
+            TextButton(
+              onPressed: busy || pendingRequest != null
+                  ? null
+                  : () => chooseParty(false),
+              child: BilingualCaption(
+                L10n.recipient.withValues([payeeName ?? 'Choose']),
               ),
-              onChanged: (_) => setState(() {
+            ),
+          ],
+        ),
+      KarvaanChoiceField<String>(
+        initialValue: office,
+        decoration: bilingualDecoration(
+          context,
+          InputDecoration(label: BilingualCaption(L10n.recordingOffice)),
+        ),
+        items: widget.offices
+            .map(
+              (o) => DropdownMenuItem(
+                value: o['id'] as String,
+                child: Text(o['name'] as String),
+              ),
+            )
+            .toList(),
+        onChanged: busy || pendingRequest != null
+            ? null
+            : (v) => setState(() {
+                office = v;
                 reviewed = null;
               }),
-            ),
-          BilingualText(totals()),
-          for (final entry in balances.entries)
-            KarvaanSection(
-              title: Bilingual.data(
-                rows.firstWhere((r) => r.trip == entry.key).number,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final b in entry.value['balances'] as List)
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        MoneyStateChip(b['account_purpose'] as String),
-                        KarvaanAmount(
-                          label: Bilingual.data(
-                            partyLabel(b['party_id'] as String),
-                          ),
-                          value: displayBalance(
-                            b['account_purpose'] as String,
-                            b['balance'] as String,
-                          ),
-                        ),
-                      ],
-                    ),
-                ],
-              ),
-            ),
-          for (final row in rows)
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
+      ),
+    ];
+    final amounts = <Widget>[
+      for (final field in [
+        (date, 'Payment date (YYYY-MM-DD)'),
+        (amount, 'Total amount (PKR)'),
+        (reason, 'Reason / reference'),
+      ])
+        TextField(
+          controller: field.$1,
+          style: identical(field.$1, amount)
+              ? Theme.of(context).textTheme.displaySmall
+              : Theme.of(context).textTheme.bodyMedium,
+          textDirection: identical(field.$1, amount) ? TextDirection.ltr : null,
+          enabled: !busy && pendingRequest == null,
+          decoration: bilingualDecoration(
+            context,
+            InputDecoration(label: BilingualOwnedCaption(field.$2)),
+          ),
+          onChanged: (_) => setState(() {
+            reviewed = null;
+          }),
+        ),
+      BilingualText(totals()),
+      for (final entry in balances.entries)
+        KarvaanSection(
+          title: Bilingual.data(
+            rows.firstWhere((r) => r.trip == entry.key).number,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final b in entry.value['balances'] as List)
+                Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    BilingualText(L10n.allocation.withValues([row.number])),
-                    if (action == PaymentAction.receipt)
-                      CheckboxListTile(
-                        title: const BilingualText(L10n.identifiedExcessCredit),
-                        value: row.credit,
-                        onChanged: busy || pendingRequest != null
-                            ? null
-                            : (v) => setState(() {
-                                row.credit = v!;
-                                row.target = null;
-                                reviewed = null;
-                              }),
+                    MoneyStateChip(b['account_purpose'] as String),
+                    KarvaanAmount(
+                      label: Bilingual.data(
+                        partyLabel(b['party_id'] as String),
                       ),
-                    if (action == PaymentAction.advance || row.credit)
-                      KarvaanChoiceField<String>(
-                        key: ValueKey(
-                          '${rows.indexOf(row)}-consignment-$payer',
-                        ),
-                        initialValue: row.consignment,
-                        decoration: bilingualDecoration(
-                          context,
-                          InputDecoration(
-                            label: BilingualCaption(L10n.creditBelongsTo),
-                          ),
-                        ),
-                        items: [
-                          const DropdownMenuItem(
-                            value: null,
-                            child: BilingualText(L10n.thisCustomerSTrip),
-                          ),
-                          for (final c in row.consignments.where(
-                            (c) => c['customer_id'] == payer,
-                          ))
-                            DropdownMenuItem(
-                              value: c['id'] as String,
-                              child: BilingualText(
-                                L10n.cars.withValues([
-                                  c['customer_name'],
-                                  c['car_count'],
-                                ]),
-                              ),
-                            ),
-                        ],
-                        onChanged: busy || pendingRequest != null
-                            ? null
-                            : (v) => setState(() {
-                                row.consignment = v;
-                                reviewed = null;
-                              }),
+                      value: displayBalance(
+                        b['account_purpose'] as String,
+                        b['balance'] as String,
                       ),
-                    if (action.target != null && !row.credit)
-                      claimPicker(row, false),
-                    if (action.source != null) claimPicker(row, true),
-                    TextField(
-                      controller: row.amount,
-                      enabled: !busy && pendingRequest == null,
-                      decoration: bilingualDecoration(
-                        context,
-                        InputDecoration(
-                          label: BilingualCaption(
-                            (action.offset
-                                ? L10n.nonCashOffsetPKR
-                                : L10n.allocatedAmountPKR),
-                          ),
-                        ),
-                      ),
-                      onChanged: (_) => setState(() {
-                        reviewed = null;
-                      }),
-                    ),
-                    for (final id in [
-                      row.target,
-                      row.source,
-                    ].whereType<String>())
-                      BilingualText(
-                        moneyMessage(
-                          L10n.remainingPKRAfterAllocationPKR,
-                          [row.find(id)?['remaining'], remaining(row, id)],
-                          {0, 1},
-                        ),
-                      ),
-                    TextButton(
-                      onPressed: busy || pendingRequest != null
-                          ? null
-                          : () => setState(() {
-                              rows.remove(row);
-                              row.amount.dispose();
-                              reviewed = null;
-                            }),
-                      child: const BilingualCaption(L10n.removeAllocation),
                     ),
                   ],
                 ),
-              ),
-            ),
-          Wrap(
-            children: [
-              TextButton(
-                onPressed: busy || pendingRequest != null ? null : addTrip,
-                child: const BilingualCaption(L10n.addTripAllocation),
-              ),
-              for (final id in rows.map((r) => r.trip).toSet())
+            ],
+          ),
+        ),
+      for (final row in rows)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                BilingualText(L10n.allocation.withValues([row.number])),
+                if (action == PaymentAction.receipt)
+                  CheckboxListTile(
+                    title: const BilingualText(L10n.identifiedExcessCredit),
+                    value: row.credit,
+                    onChanged: busy || pendingRequest != null
+                        ? null
+                        : (v) => setState(() {
+                            row.credit = v!;
+                            row.target = null;
+                            reviewed = null;
+                          }),
+                  ),
+                if (action == PaymentAction.advance || row.credit)
+                  KarvaanChoiceField<String>(
+                    key: ValueKey('${rows.indexOf(row)}-consignment-$payer'),
+                    initialValue: row.consignment,
+                    decoration: bilingualDecoration(
+                      context,
+                      InputDecoration(
+                        label: BilingualCaption(L10n.creditBelongsTo),
+                      ),
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: null,
+                        child: BilingualText(L10n.thisCustomerSTrip),
+                      ),
+                      for (final c in row.consignments.where(
+                        (c) => c['customer_id'] == payer,
+                      ))
+                        DropdownMenuItem(
+                          value: c['id'] as String,
+                          child: BilingualText(
+                            L10n.cars.withValues([
+                              c['customer_name'],
+                              c['car_count'],
+                            ]),
+                          ),
+                        ),
+                    ],
+                    onChanged: busy || pendingRequest != null
+                        ? null
+                        : (v) => setState(() {
+                            row.consignment = v;
+                            reviewed = null;
+                          }),
+                  ),
+                if (action.target != null && !row.credit)
+                  claimPicker(row, false),
+                if (action.source != null) claimPicker(row, true),
+                TextField(
+                  controller: row.amount,
+                  enabled: !busy && pendingRequest == null,
+                  decoration: bilingualDecoration(
+                    context,
+                    InputDecoration(
+                      label: BilingualCaption(
+                        (action.offset
+                            ? L10n.nonCashOffsetPKR
+                            : L10n.allocatedAmountPKR),
+                      ),
+                    ),
+                  ),
+                  onChanged: (_) => setState(() {
+                    reviewed = null;
+                  }),
+                ),
+                for (final id in [row.target, row.source].whereType<String>())
+                  BilingualText(
+                    moneyMessage(
+                      L10n.remainingPKRAfterAllocationPKR,
+                      [row.find(id)?['remaining'], remaining(row, id)],
+                      {0, 1},
+                    ),
+                  ),
                 TextButton(
                   onPressed: busy || pendingRequest != null
                       ? null
-                      : () => load(id),
-                  child: BilingualCaption(
-                    L10n.addAnotherAllocation.withValues([
-                      rows.firstWhere((r) => r.trip == id).number,
-                    ]),
-                  ),
+                      : () => setState(() {
+                          rows.remove(row);
+                          row.amount.dispose();
+                          reviewed = null;
+                        }),
+                  child: const BilingualCaption(L10n.removeAllocation),
                 ),
-            ],
+              ],
+            ),
           ),
-          if (error != null)
-            BilingualOwnedText(
-              error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          if (receipt != null)
-            OutlinedButton.icon(
-              onPressed: busy
-                  ? null
-                  : () {
-                      final (event, customer, name, day) = receipt!;
-                      widget.onReceipt!(event, customer, name, day);
-                    },
-              icon: const Icon(Icons.receipt_long_outlined),
-              label: const BilingualCaption(
-                Bilingual(
-                  'payment.createReceipt',
-                  'Create receipt',
-                  'رسید بنائیں',
-                ),
+        ),
+      Wrap(
+        children: [
+          TextButton(
+            onPressed: busy || pendingRequest != null ? null : addTrip,
+            child: const BilingualCaption(L10n.addTripAllocation),
+          ),
+          for (final id in rows.map((r) => r.trip).toSet())
+            TextButton(
+              onPressed: busy || pendingRequest != null ? null : () => load(id),
+              child: BilingualCaption(
+                L10n.addAnotherAllocation.withValues([
+                  rows.firstWhere((r) => r.trip == id).number,
+                ]),
               ),
             ),
-          if (reviewed == null)
-            FilledButton(
-              onPressed: busy || conflict ? null : review,
-              child: const BilingualCaption(L10n.reviewPayment),
-            ),
-          if (reviewed != null) ...[
-            BilingualText(
-              moneyMessage(
-                L10n.reviewPKR,
-                [
-                  action.label,
-                  date.text,
-                  payerName,
-                  payeeName,
-                  reviewed!['amount'],
-                ],
-                {4},
-              ),
-            ),
-            const BilingualText(
-              L10n.confirmTheAllocationsAndResultingBalancesAboveArrivalAnd,
-            ),
-            FilledButton(
-              onPressed: busy || conflict ? null : confirm,
-              child: const BilingualCaption(L10n.confirmPayment),
-            ),
-            if (pendingRequest == null)
-              TextButton(
-                onPressed: busy
-                    ? null
-                    : () => setState(() {
-                        reviewed = null;
-                      }),
-                child: const BilingualCaption(L10n.changeSelections),
-              ),
-          ],
         ],
       ),
-    ),
-  );
+    ];
+    final finish = <Widget>[
+      if (error != null)
+        BilingualOwnedText(
+          error!,
+          style: TextStyle(color: Theme.of(context).colorScheme.error),
+        ),
+      if (receipt != null)
+        OutlinedButton.icon(
+          onPressed: busy
+              ? null
+              : () {
+                  final (event, customer, name, day) = receipt!;
+                  widget.onReceipt!(event, customer, name, day);
+                },
+          icon: const Icon(Icons.receipt_long_outlined),
+          label: const BilingualCaption(
+            Bilingual('payment.createReceipt', 'Create receipt', 'رسید بنائیں'),
+          ),
+        ),
+      if (reviewed == null)
+        FilledButton(
+          onPressed: busy || conflict ? null : review,
+          child: const BilingualCaption(L10n.reviewPayment),
+        ),
+      if (reviewed != null) ...[
+        BilingualText(
+          moneyMessage(
+            L10n.reviewPKR,
+            [
+              action.label,
+              date.text,
+              payerName,
+              payeeName,
+              reviewed!['amount'],
+            ],
+            {4},
+          ),
+        ),
+        const BilingualText(
+          L10n.confirmTheAllocationsAndResultingBalancesAboveArrivalAnd,
+        ),
+        if (taskView)
+          BigActionButton(
+            label: L10n.confirmPayment,
+            onPressed: busy || conflict ? null : confirm,
+          )
+        else
+          FilledButton(
+            onPressed: busy || conflict ? null : confirm,
+            child: const BilingualCaption(L10n.confirmPayment),
+          ),
+        if (pendingRequest == null)
+          TextButton(
+            onPressed: busy
+                ? null
+                : () => setState(() {
+                    reviewed = null;
+                    _taskStep = 1;
+                  }),
+            child: const BilingualCaption(L10n.changeSelections),
+          ),
+      ],
+    ];
+    if (taskView) {
+      final posted = _postedAmount;
+      final title = widget.initialTrip != null
+          ? TaskCopy.tripPayments
+          : (widget.initialAction == PaymentAction.receipt
+                ? TaskCopy.takeMoney
+                : TaskCopy.giveMoney);
+      return PopScope(
+        canPop: !busy,
+        child: TaskPage(
+          key: ValueKey(_taskStep),
+          title: title,
+          children: [
+            if (busy) const LinearProgressIndicator(),
+            if (posted != null) ...[
+              MoneyAnswerCard(question: TaskCopy.saved, amount: posted),
+              if (receipt != null && widget.onReceipt != null)
+                BigActionButton(
+                  label: TaskCopy.createReceipt,
+                  outline: true,
+                  onPressed: () {
+                    final (event, customer, name, day) = receipt!;
+                    widget.onReceipt!(event, customer, name, day);
+                  },
+                ),
+              BigActionButton(
+                label: TaskCopy.done,
+                onPressed: busy ? null : () => Navigator.of(context).maybePop(),
+              ),
+            ] else ...[
+              StepHeader(
+                step: _taskStep + 1,
+                count: 3,
+                title: [
+                  TaskCopy.person,
+                  TaskCopy.payment,
+                  TaskCopy.check,
+                ][_taskStep],
+              ),
+              if (_taskStep > 0 && pendingRequest == null)
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () => setState(() {
+                          _taskStep--;
+                          reviewed = null;
+                          error = null;
+                        }),
+                  child: const TaskLabel(TaskCopy.back, inline: true),
+                ),
+              if (_taskStep == 0) ...[
+                ...people,
+                BigActionButton(
+                  label: L10n.next,
+                  onPressed: busy ? null : () => setState(() => _taskStep = 1),
+                ),
+              ],
+              if (_taskStep == 1) ...[
+                ...amounts,
+                if (error != null) BilingualOwnedText(error!),
+                BigActionButton(
+                  label: TaskCopy.check,
+                  onPressed: busy || conflict ? null : review,
+                ),
+              ],
+              if (_taskStep == 2) ...finish,
+              if (conflict)
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          await refresh();
+                          if (mounted) setState(() => _taskStep = 1);
+                        },
+                  child: const TaskLabel(L10n.reloadBalances, inline: true),
+                ),
+            ],
+          ],
+        ),
+      );
+    }
+    return PopScope(
+      canPop: !busy,
+      child: Scaffold(
+        appBar: AppBar(
+          toolbarHeight: 88 * MediaQuery.textScalerOf(context).scale(1),
+          title: const BilingualText(L10n.paymentsAndAllocations),
+          actions: [
+            IconButton(
+              onPressed: busy ? null : refresh,
+              icon: const Icon(Icons.refresh),
+              tooltip: L10n.reloadBalancesAccessibility,
+            ),
+          ],
+        ),
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [...overview, ...people, ...amounts, ...finish],
+        ),
+      ),
+    );
+  }
+
   String partyLabel(String id) {
     if (id == payer) return payerName ?? 'Payer';
     if (id == payee) return payeeName ?? 'Recipient';

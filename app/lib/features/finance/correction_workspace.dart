@@ -3,6 +3,7 @@ import 'package:carrier_records/app/bilingual.dart';
 import 'dart:convert';
 
 import '../../app/karvaan_patterns.dart';
+import '../../app/task_design.dart';
 
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -37,11 +38,13 @@ class CorrectionWorkspace extends StatefulWidget {
     required this.trips,
     required this.guard,
     this.initialTrip,
+    this.title = L10n.correctionsAndHistory,
   });
   final CorrectionCommands commands;
   final TripRepository trips;
   final Widget Function(Widget) guard;
   final String? initialTrip;
+  final Bilingual title;
   @override
   State<CorrectionWorkspace> createState() => _CorrectionWorkspaceState();
 }
@@ -119,6 +122,35 @@ class _CorrectionWorkspaceState extends State<CorrectionWorkspace> {
   /// blue-is-movement/green-is-money rule.
   Widget _historyCard(Map<String, dynamic> row) {
     final eventName = ownedMessage(eventLabel(row['kind'] as String));
+    if (TaskPresentation.of(context)) {
+      final who = [
+        row['payer'],
+        row['payee'],
+      ].whereType<String>().where((name) => name.isNotEmpty);
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: TaskCard(
+          onTap: () => form(row),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 4,
+                  children: [
+                    TaskLabel(eventName),
+                    if (who.isNotEmpty) Text(who.join(' → ')),
+                    Text(displayField('DATE', row['effective_date'])),
+                  ],
+                ),
+              ),
+              Flexible(child: TaskAmount(row['amount'], size: 20)),
+              const Icon(Icons.chevron_right),
+            ],
+          ),
+        ),
+      );
+    }
     final eventUr = eventName.ur.isEmpty ? eventName.en : eventName.ur;
     return Card(
       child: BilingualListTile(
@@ -166,7 +198,7 @@ class _CorrectionWorkspaceState extends State<CorrectionWorkspace> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       toolbarHeight: 88 * MediaQuery.textScalerOf(context).scale(1),
-      title: const BilingualText(L10n.correctionsAndHistory),
+      title: BilingualText(widget.title),
     ),
     body: ListView(
       padding: const EdgeInsets.all(20),

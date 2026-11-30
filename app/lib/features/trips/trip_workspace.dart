@@ -8,6 +8,7 @@ import 'dart:convert';
 
 import '../../app/karvaan_design.dart';
 import '../../app/shell_header.dart';
+import '../../app/task_design.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -160,6 +161,10 @@ class _TripWorkspaceState extends State<TripWorkspace> {
   /// Scrolls the status-chip row; drives the overflow affordance
   /// (GUI handoff group 8).
   final chipScroll = ScrollController();
+  final taskScroll = ScrollController();
+  TripPage? firstTaskPage;
+  final moreTaskRows = <Map<String, dynamic>>[];
+  bool loadingMore = false, lastTaskPage = false, moreFailed = false;
   late Future<TripPage> page;
   String? office, vehicle, vehicleName, status;
   int offset = 0;
@@ -194,6 +199,7 @@ class _TripWorkspaceState extends State<TripWorkspace> {
   @override
   void initState() {
     super.initState();
+    taskScroll.addListener(_loadMoreNearEnd);
     status = widget.initialStatus;
     page = fetch();
     final requested = widget.initialTripId;
@@ -204,19 +210,39 @@ class _TripWorkspaceState extends State<TripWorkspace> {
     }
   }
 
-  Future<TripPage> fetch() => widget.repository.list(
-    search: search.text.trim(),
-    offset: offset,
-    office: office,
-    vehicle: vehicle,
-    state: status,
-    from: from.text.trim().isEmpty ? null : from.text.trim(),
-    to: to.text.trim().isEmpty ? null : to.text.trim(),
-  );
+  Future<TripPage> fetch({int? start}) {
+    final text = search.text.trim();
+    final typedDate = RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(text)
+        ? text
+        : null;
+    final typedOffice = text.isEmpty
+        ? null
+        : widget.offices
+                  .where(
+                    (row) =>
+                        row['name'].toString().toLowerCase() ==
+                        text.toLowerCase(),
+                  )
+                  .firstOrNull?['id']
+              as String?;
+    return widget.repository.list(
+      search: typedDate != null || typedOffice != null ? '' : text,
+      offset: start ?? offset,
+      office: office ?? typedOffice,
+      vehicle: vehicle,
+      state: status,
+      from: from.text.trim().isEmpty ? typedDate : from.text.trim(),
+      to: to.text.trim().isEmpty ? typedDate : to.text.trim(),
+    );
+  }
+
   void reload({int? start}) {
     setState(() {
       offset = start ?? offset;
       _moneyFutures.clear();
+      firstTaskPage = null;
+      moreTaskRows.clear();
+      loadingMore = lastTaskPage = moreFailed = false;
       page = fetch();
     });
   }
@@ -227,6 +253,7 @@ class _TripWorkspaceState extends State<TripWorkspace> {
     from.dispose();
     to.dispose();
     chipScroll.dispose();
+    taskScroll.dispose();
     super.dispose();
   }
 
@@ -634,8 +661,192 @@ class _TripWorkspaceState extends State<TripWorkspace> {
     );
   }
 
+  void _loadMoreNearEnd() {
+    if (taskScroll.position.extentAfter < 360 && !moreFailed) _loadMore();
+  }
+
+  Future<void> _loadMore() async {
+    final first = firstTaskPage;
+    if (first == null ||
+        first.rows.length < 50 ||
+        loadingMore ||
+        lastTaskPage) {
+      return;
+    }
+    final request = page;
+    setState(() {
+      loadingMore = true;
+      moreFailed = false;
+    });
+    try {
+      final next = await fetch(start: first.rows.length + moreTaskRows.length);
+      if (!mounted || request != page) return;
+      setState(() {
+        moreTaskRows.addAll(next.rows);
+        lastTaskPage = next.rows.length < 50;
+      });
+    } catch (_) {
+      if (mounted && request == page) setState(() => moreFailed = true);
+    } finally {
+      if (mounted && request == page) setState(() => loadingMore = false);
+    }
+  }
+
+  Future<void> _findTrip() async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const TaskLabel(TaskCopy.findTrip, size: 20),
+          content: SizedBox(
+            width: 480,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 12,
+                children: [
+                  const TaskLabel(TaskCopy.tripSearch),
+                  TextField(
+                    controller: search,
+                    maxLength: 100,
+                    textInputAction: TextInputAction.search,
+                    onSubmitted: (_) => Navigator.pop(dialog),
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search),
+                    ),
+                  ),
+                  KarvaanChoiceField<String>(
+                    initialValue: office,
+                    decoration: InputDecoration(
+                      label: const BilingualCaption(L10n.officeFilter),
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        child: BilingualText(L10n.allOffices),
+                      ),
+                      for (final item in widget.offices)
+                        DropdownMenuItem(
+                          value: item['id'] as String,
+                          child: Text(item['name'] as String),
+                        ),
+                    ],
+                    onChanged: (value) => office = value,
+                  ),
+                  ChoiceCard(
+                    label: vehicleName == null
+                        ? L10n.vehicleFilterAll
+                        : Bilingual.data(vehicleName),
+                    icon: Icons.local_shipping_outlined,
+                    onTap: () async {
+                      final record = await chooseMaster(
+                        context,
+                        widget.masters,
+                        MasterKind.vehicle,
+                      );
+                      if (record != null && context.mounted) {
+                        update(() {
+                          vehicleName = record.label;
+                          vehicle = record.id;
+                        });
+                      }
+                    },
+                  ),
+                  KarvaanDateField(controller: from, label: L10n.dateFrom),
+                  KarvaanDateField(controller: to, label: L10n.dateTo),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                clearAllFilters();
+                Navigator.pop(dialog);
+              },
+              child: const TaskLabel(L10n.clear, inline: true),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const TaskLabel(TaskCopy.find, inline: true),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (mounted) reload(start: 0);
+  }
+
+  Widget _taskList() => TaskPage(
+    title: widget.moneyMode ? L10n.moneyNavigation : L10n.trips,
+    controller: taskScroll,
+    children: [
+      if (!widget.moneyMode)
+        BigActionButton(
+          label: L10n.newTrip,
+          icon: Icons.add,
+          onPressed: () => edit(TripDraft()),
+        ),
+      BigActionButton(
+        label: TaskCopy.findTrip,
+        icon: Icons.search,
+        outline: !widget.moneyMode,
+        onPressed: _findTrip,
+      ),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final (value, label) in [
+            (null, L10n.all),
+            ('DRAFT', TaskCopy.draft),
+            ('DISPATCHED', TaskCopy.dispatched),
+            ('ARRIVED', TaskCopy.arrived),
+            ('CANCELLED', TaskCopy.cancelled),
+          ])
+            OutlinedButton(
+              onPressed: () {
+                status = value;
+                reload(start: 0);
+              },
+              style: status == value
+                  ? OutlinedButton.styleFrom(backgroundColor: TaskColors.info)
+                  : null,
+              child: TaskLabel(label, inline: true),
+            ),
+        ],
+      ),
+      FutureBuilder(
+        future: page,
+        builder: (_, snapshot) {
+          if (snapshot.hasError) {
+            return TaskRetry(onRetry: () => reload(start: 0));
+          }
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const LinearProgressIndicator();
+          }
+          final first = firstTaskPage = snapshot.data!;
+          final rows = [...first.rows, ...moreTaskRows];
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
+            children: [
+              if (rows.isEmpty) const TaskLabel(L10n.noTripsInThisScope),
+              for (final row in rows)
+                RouteCard.record(row, onTap: () => detail(row['id'] as String)),
+              if (loadingMore) const LinearProgressIndicator(),
+              if (moreFailed) TaskRetry(onRetry: _loadMore),
+            ],
+          );
+        },
+      ),
+    ],
+  );
+
   @override
-  Widget build(BuildContext context) => ShellHeader(
+  Widget build(BuildContext context) =>
+      TaskPresentation.of(context) ? _taskList() : _previousList(context);
+
+  Widget _previousList(BuildContext context) => ShellHeader(
     // Title lives in the shell's single header row (header compaction);
     // this screen has no separate AppBar title block any more.
     title: widget.moneyMode ? L10n.moneyNavigation : L10n.trips,
@@ -1474,7 +1685,7 @@ class _TripEditorState extends State<TripEditor> {
   /// mid-typing. Step 2 keeps save as an explicit tap.
   void advanceKeyboard() {
     if (busy) return;
-    if (step < 2) moveStep(step + 1);
+    if (step < (TaskPresentation.of(context) ? 4 : 2)) moveStep(step + 1);
   }
 
   void backKeyboard() {
@@ -1542,25 +1753,33 @@ class _TripEditorState extends State<TripEditor> {
     ValueChanged<String> change, {
     String? label,
     Object? revision,
-  }) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 6),
-    child: TextFormField(
+  }) {
+    final description = ownedMessage(label ?? TripStrings.labels[key]);
+    final taskView = TaskPresentation.of(context);
+    final input = TextFormField(
       key: ValueKey('$key:${revision ?? ''}'),
       initialValue: value,
       enabled: !busy,
-      decoration: bilingualDecoration(
-        context,
-        InputDecoration(
-          label: BilingualCaption(
-            (label != null
-                ? ownedMessage(label)
-                : ownedMessage(TripStrings.labels[key])),
-          ),
-        ),
-      ),
+      decoration: taskView
+          ? const InputDecoration()
+          : bilingualDecoration(
+              context,
+              InputDecoration(label: BilingualCaption(description)),
+            ),
       onChanged: (v) => setState(() => change(v)),
-    ),
-  );
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: taskView
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 6,
+              children: [TaskLabel(description), input],
+            )
+          : input,
+    );
+  }
+
   Widget choice(
     String key,
     String? value,
@@ -1598,70 +1817,86 @@ class _TripEditorState extends State<TripEditor> {
     String? label,
     VoidCallback select, {
     VoidCallback? clear,
-  }) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 6),
-    child: LayoutBuilder(
-      builder: (context, constraints) {
-        final labelWidget = BilingualText(
-          key: ValueKey('trip-picker-$key-label'),
-          ownedMessage(TripStrings.labels[key]),
-          style: Theme.of(context).textTheme.labelLarge,
-        );
-        final actions = [
-          TextButton(
-            key: ValueKey('trip-picker-$key-choose'),
-            onPressed: busy ? null : select,
-            child: const BilingualCaption(L10n.choose),
-          ),
-          if (clear != null)
-            TextButton(
-              key: ValueKey('trip-picker-$key-clear'),
-              onPressed: busy ? null : () => setState(clear),
-              child: const BilingualCaption(L10n.clear),
-            ),
-        ];
-        final valueWidget = Text(
-          label ?? TripStrings.none,
-          key: ValueKey('trip-picker-$key-value'),
-          textDirection: TextDirection.ltr,
-          overflow: TextOverflow.ellipsis,
-        );
-        // Beside/stack threshold (GPT QA F04): the old fixed 560 was
-        // measured against the picker's own width, but inside the
-        // two-column desktop form each picker only gets about half the
-        // form (~476 of the 968 usable pixels), so the beside layout
-        // never engaged on desktop. 400 at 100% text scale covers the
-        // content (128 label + value + Choose/Clear) with slack, and
-        // the threshold grows with the text scaler so enlarged text
-        // stacks instead of overflowing; a phone column (~358) stays
-        // below it at every scale and keeps stacking.
-        final textScale = MediaQuery.textScalerOf(context)
-            .scale(1)
-            .clamp(1.0, 2.0);
-        if (constraints.maxWidth < 400 * textScale) {
-          // Narrow: the label takes its own line and the actions wrap
-          // below the value, so nothing squeezes off the right edge even
-          // at 200% text scale.
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              labelWidget,
-              valueWidget,
-              Wrap(children: actions),
-            ],
-          );
-        }
-        return Row(
+  }) => TaskPresentation.of(context)
+      ? Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(width: 128, child: labelWidget),
-            const SizedBox(width: 8),
-            Expanded(child: valueWidget),
-            ...actions,
+            ChoiceCard(
+              label: ownedMessage(TripStrings.labels[key]),
+              detail: label == null ? null : Text(label),
+              onTap: busy ? null : select,
+            ),
+            if (clear != null && label != null)
+              TextButton(
+                onPressed: busy ? null : () => setState(clear),
+                child: const TaskLabel(L10n.clear, inline: true),
+              ),
           ],
+        )
+      : Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final labelWidget = BilingualText(
+                key: ValueKey('trip-picker-$key-label'),
+                ownedMessage(TripStrings.labels[key]),
+                style: Theme.of(context).textTheme.labelLarge,
+              );
+              final actions = [
+                TextButton(
+                  key: ValueKey('trip-picker-$key-choose'),
+                  onPressed: busy ? null : select,
+                  child: const BilingualCaption(L10n.choose),
+                ),
+                if (clear != null)
+                  TextButton(
+                    key: ValueKey('trip-picker-$key-clear'),
+                    onPressed: busy ? null : () => setState(clear),
+                    child: const BilingualCaption(L10n.clear),
+                  ),
+              ];
+              final valueWidget = Text(
+                label ?? TripStrings.none,
+                key: ValueKey('trip-picker-$key-value'),
+                textDirection: TextDirection.ltr,
+                overflow: TextOverflow.ellipsis,
+              );
+              // Beside/stack threshold (GPT QA F04): the old fixed 560 was
+              // measured against the picker's own width, but inside the
+              // two-column desktop form each picker only gets about half the
+              // form (~476 of the 968 usable pixels), so the beside layout
+              // never engaged on desktop. 400 at 100% text scale covers the
+              // content (128 label + value + Choose/Clear) with slack, and
+              // the threshold grows with the text scaler so enlarged text
+              // stacks instead of overflowing; a phone column (~358) stays
+              // below it at every scale and keeps stacking.
+              final textScale = MediaQuery.textScalerOf(context)
+                  .scale(1)
+                  .clamp(1.0, 2.0);
+              if (constraints.maxWidth < 400 * textScale) {
+                // Narrow: the label takes its own line and the actions wrap
+                // below the value, so nothing squeezes off the right edge even
+                // at 200% text scale.
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    labelWidget,
+                    valueWidget,
+                    Wrap(children: actions),
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  SizedBox(width: 128, child: labelWidget),
+                  const SizedBox(width: 8),
+                  Expanded(child: valueWidget),
+                  ...actions,
+                ],
+              );
+            },
+          ),
         );
-      },
-    ),
-  );
 
   /// Two-column form layout on desktop (density pass): field pairs sit
   /// side by side so labels stay beside their selectors instead of fields
@@ -1742,7 +1977,11 @@ class _TripEditorState extends State<TripEditor> {
     }
   }
 
-  Widget consignment(DraftConsignment c) => Card(
+  Widget consignment(
+    DraftConsignment c, {
+    bool details = true,
+    bool pricing = true,
+  }) => Card(
     key: ValueKey(c.id),
     child: Padding(
       padding: const EdgeInsets.all(16),
@@ -1753,60 +1992,65 @@ class _TripEditorState extends State<TripEditor> {
             L10n.consignment.withValues([d.consignments.indexOf(c) + 1]),
             style: Theme.of(context).textTheme.titleMedium,
           ),
-          picker('customer', c.customerName, () async {
-            final r = await chooseMaster(
-              context,
-              widget.masters,
-              MasterKind.party,
-              role: 'CUSTOMER',
-            );
-            if (r != null && mounted) {
-              setState(() {
-                c.customer = r.id;
-                c.customerName = r.label;
-              });
-            }
-          }),
-          picker(
-            'broker',
-            c.brokerName,
-            () async {
+          if (!details && c.customerName != null) Text(c.customerName!),
+          if (details)
+            picker('customer', c.customerName, () async {
               final r = await chooseMaster(
                 context,
                 widget.masters,
                 MasterKind.party,
-                role: 'BROKER',
+                role: 'CUSTOMER',
               );
               if (r != null && mounted) {
                 setState(() {
-                  c.broker = r.id;
-                  c.brokerName = r.label;
+                  c.customer = r.id;
+                  c.customerName = r.label;
                 });
               }
-            },
-            clear: () {
-              c.broker = null;
-              c.brokerName = null;
-              c.commissionValue = '0.00';
-              c.fareRevision++;
-            },
-          ),
+            }),
+          if (details)
+            picker(
+              'broker',
+              c.brokerName,
+              () async {
+                final r = await chooseMaster(
+                  context,
+                  widget.masters,
+                  MasterKind.party,
+                  role: 'BROKER',
+                );
+                if (r != null && mounted) {
+                  setState(() {
+                    c.broker = r.id;
+                    c.brokerName = r.label;
+                  });
+                }
+              },
+              clear: () {
+                c.broker = null;
+                c.brokerName = null;
+                c.commissionValue = '0.00';
+                c.fareRevision++;
+              },
+            ),
           _formRows([
-            field(
-              '${c.id}:count',
-              c.count,
-              (v) => c.count = v,
-              label: TripStrings.labels['count'],
-            ),
-            field(
-              '${c.id}:amount',
-              c.amount,
-              (v) => c.amount = v,
-              label: TripStrings.labels['amount'],
-              revision: c.fareRevision,
-            ),
+            if (details)
+              field(
+                '${c.id}:count',
+                c.count,
+                (v) => c.count = v,
+                label: TripStrings.labels['count'],
+              ),
+            if (pricing)
+              field(
+                '${c.id}:amount',
+                c.amount,
+                (v) => c.amount = v,
+                label: TripStrings.labels['amount'],
+                revision: c.fareRevision,
+              ),
           ]),
-          if (d.suggestedFare != null)
+          if (pricing && d.suggestedFare != null)
             TextButton(
               onPressed: busy
                   ? null
@@ -1821,100 +2065,104 @@ class _TripEditorState extends State<TripEditor> {
                 ]),
               ),
             ),
-          _formRows([
-            choice(
-              '${c.id}:mode',
-              c.mode,
-              ['DEDUCTED', 'ADDED'],
-              (v) {
-                if (v != null) c.mode = v;
-              },
-              label:
-                  'Quote basis: DEDUCTED = customer quote; ADDED = owner fare',
+          if (pricing)
+            _formRows([
+              choice(
+                '${c.id}:mode',
+                c.mode,
+                ['DEDUCTED', 'ADDED'],
+                (v) {
+                  if (v != null) c.mode = v;
+                },
+                label: 'Quote basis: DEDUCTED = customer quote; ADDED = owner fare',
+              ),
+              choice('${c.id}:method', c.method, ['FIXED', 'PERCENTAGE'], (v) {
+                if (v != null) c.method = v;
+              }, label: TripStrings.labels['method']),
+              field(
+                '${c.id}:value',
+                c.commissionValue,
+                (v) => c.commissionValue = v,
+                label: TripStrings.labels['value'],
+                revision: c.fareRevision,
+              ),
+              field(
+                '${c.id}:notes',
+                c.notes,
+                (v) => c.notes = v,
+                label: TripStrings.labels['notes'],
+              ),
+            ]),
+          if (pricing) preview(c),
+          if (details)
+            _formRows([
+              stopChoice(
+                '${c.id}:pickup',
+                c.pickup,
+                'PICKUP',
+                (v) => c.pickup = v,
+              ),
+              stopChoice('${c.id}:drop', c.drop, 'DROP', (v) => c.drop = v),
+            ]),
+          if (details)
+            const BilingualText(
+              L10n.countIncludesAllCarsIdentifiersAreOptionalCarStops,
             ),
-            choice('${c.id}:method', c.method, ['FIXED', 'PERCENTAGE'], (v) {
-              if (v != null) c.method = v;
-            }, label: TripStrings.labels['method']),
-            field(
-              '${c.id}:value',
-              c.commissionValue,
-              (v) => c.commissionValue = v,
-              label: TripStrings.labels['value'],
-              revision: c.fareRevision,
-            ),
-            field(
-              '${c.id}:notes',
-              c.notes,
-              (v) => c.notes = v,
-              label: TripStrings.labels['notes'],
-            ),
-          ]),
-          preview(c),
-          _formRows([
-            stopChoice(
-              '${c.id}:pickup',
-              c.pickup,
-              'PICKUP',
-              (v) => c.pickup = v,
-            ),
-            stopChoice('${c.id}:drop', c.drop, 'DROP', (v) => c.drop = v),
-          ]),
-          const BilingualText(
-            L10n.countIncludesAllCarsIdentifiersAreOptionalCarStops,
-          ),
-          for (final a in c.cars)
-            Card(
-              key: ValueKey(a.id),
-              child: Padding(
-                padding: const EdgeInsets.all(8),
-                child: Column(
-                  children: [
-                    field(
-                      '${a.id}:identifier',
-                      a.identifier,
-                      (v) => a.identifier = v,
-                      label: TripStrings.labels['identifier'],
-                    ),
-                    _formRows([
-                      stopChoice(
-                        '${a.id}:pickup',
-                        a.pickup,
-                        'PICKUP',
-                        (v) => a.pickup = v,
+          if (details)
+            for (final a in c.cars)
+              Card(
+                key: ValueKey(a.id),
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Column(
+                    children: [
+                      field(
+                        '${a.id}:identifier',
+                        a.identifier,
+                        (v) => a.identifier = v,
+                        label: TripStrings.labels['identifier'],
                       ),
-                      stopChoice(
-                        '${a.id}:drop',
-                        a.drop,
-                        'DROP',
-                        (v) => a.drop = v,
+                      _formRows([
+                        stopChoice(
+                          '${a.id}:pickup',
+                          a.pickup,
+                          'PICKUP',
+                          (v) => a.pickup = v,
+                        ),
+                        stopChoice(
+                          '${a.id}:drop',
+                          a.drop,
+                          'DROP',
+                          (v) => a.drop = v,
+                        ),
+                      ]),
+                      TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => setState(() => c.cars.remove(a)),
+                        child: const BilingualCaption(L10n.remove),
                       ),
-                    ]),
-                    TextButton(
-                      onPressed: busy
-                          ? null
-                          : () => setState(() => c.cars.remove(a)),
-                      child: const BilingualCaption(L10n.remove),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
+          if (details)
+            Wrap(
+              children: [
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () => setState(() => c.cars.add(DraftCar())),
+                  child: const BilingualCaption(L10n.addOptionalIdentifier),
+                ),
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () => setState(() => d.consignments.remove(c)),
+                  child: const BilingualCaption(L10n.removeConsignment),
+                ),
+              ],
             ),
-          Wrap(
-            children: [
-              TextButton(
-                onPressed: busy
-                    ? null
-                    : () => setState(() => c.cars.add(DraftCar())),
-                child: const BilingualCaption(L10n.addOptionalIdentifier),
-              ),
-              TextButton(
-                onPressed: busy
-                    ? null
-                    : () => setState(() => d.consignments.remove(c)),
-                child: const BilingualCaption(L10n.removeConsignment),
-              ),
-            ],
-          ),
         ],
       ),
     ),
@@ -1966,8 +2214,217 @@ class _TripEditorState extends State<TripEditor> {
     }
   }
 
+  List<Widget> _stopFields() => [
+    const BilingualText(L10n.pickupDropStops),
+    for (final s in d.stops)
+      Card(
+        key: ValueKey(s.id),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            children: [
+              BilingualText(L10n.stop.withValues([d.stops.indexOf(s) + 1])),
+              choice('${s.id}:kind', s.kind, ['PICKUP', 'DROP', 'OTHER'], (v) {
+                if (v != null) s.kind = v;
+              }, label: 'Stop kind'),
+              field(
+                '${s.id}:address',
+                s.address,
+                (v) => s.address = v,
+                label: TripStrings.address,
+              ),
+              Wrap(
+                children: [
+                  TextButton(
+                    onPressed: busy || d.stops.indexOf(s) == 0
+                        ? null
+                        : () => setState(() {
+                            final i = d.stops.indexOf(s);
+                            d.stops.removeAt(i);
+                            d.stops.insert(i - 1, s);
+                          }),
+                    child: const BilingualCaption(L10n.moveUp),
+                  ),
+                  TextButton(
+                    onPressed: busy || d.stops.indexOf(s) == d.stops.length - 1
+                        ? null
+                        : () => setState(() {
+                            final i = d.stops.indexOf(s);
+                            d.stops.removeAt(i);
+                            d.stops.insert(i + 1, s);
+                          }),
+                    child: const BilingualCaption(L10n.moveDown),
+                  ),
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () => setState(() {
+                            if (d.stopUsed(s.id)) {
+                              error = TripStrings.stopInUse;
+                            } else {
+                              d.stops.remove(s);
+                            }
+                          }),
+                    child: const BilingualCaption(L10n.remove),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    TextButton(
+      onPressed: busy ? null : () => setState(() => d.stops.add(DraftStop())),
+      child: const BilingualCaption(L10n.addStop),
+    ),
+  ];
+
+  Widget _taskEditor() => PopScope(
+    canPop: !busy,
+    child: CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.enter): advanceKeyboard,
+        const SingleActivator(LogicalKeyboardKey.escape): backKeyboard,
+      },
+      child: TaskPage(
+        key: ValueKey(step),
+        title: d.number == null ? L10n.newTrip : Bilingual.data(d.number),
+        children: [
+          StepHeader(
+            step: step + 1,
+            count: 5,
+            title: [
+              TaskCopy.route,
+              L10n.selectVehicle,
+              L10n.consignmentsStep,
+              TaskCopy.amount,
+              TaskCopy.check,
+            ][step],
+          ),
+          if (step > 0)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: busy ? null : () => moveStep(step - 1),
+                child: const TaskLabel(TaskCopy.back, inline: true),
+              ),
+            ),
+          if (step == 0) ...[
+            const TaskLabel(TaskCopy.departFrom),
+            for (final origin in widget.offices)
+              ChoiceCard(
+                label: Bilingual.data(origin['name']),
+                icon: Icons.trip_origin,
+                selected: d.origin == origin['id'],
+                onTap: busy
+                    ? null
+                    : () async {
+                        setState(() => d.origin = origin['id'] as String);
+                        if (d.version == 0) await defaults();
+                      },
+              ),
+            picker(
+              'destination',
+              widget.offices
+                      .where((o) => o['id'] == d.destination)
+                      .firstOrNull?['name']
+                      ?.toString() ??
+                  d.destinationName,
+              () => pick('destination', MasterKind.office),
+            ),
+            picker(
+              'route',
+              d.routeName,
+              () => pick('route', MasterKind.route),
+              clear: () {
+                d.route = null;
+                d.routeName = null;
+                d.suggestedFare = null;
+              },
+            ),
+            field('planned', d.planned, (v) => d.planned = v),
+            if (d.parent != null)
+              TaskLabel(
+                L10n.linkedReturnOf.withValues([d.parentNumber ?? d.parent]),
+              ),
+          ],
+          if (step == 1) ...[
+            picker(
+              'vehicle',
+              d.registration,
+              () => pick('vehicle', MasterKind.vehicle),
+            ),
+            if (d.ownerName != null)
+              TaskLabel(
+                L10n.labelValuesfb62fe.withValues([
+                  ownedMessage(TripStrings.labels['owner']),
+                  d.ownerName,
+                ]),
+              ),
+            picker(
+              'driver',
+              d.driverName ??
+                  (d.driver == null ? null : TripStrings.defaultDriver),
+              () => pick('driver', MasterKind.party, role: 'DRIVER'),
+              clear: () {
+                d.driver = null;
+                d.driverName = null;
+              },
+            ),
+            choice('load', d.kind, ['LOADED', 'EMPTY'], (v) {
+              if (v == 'EMPTY' && d.consignments.isNotEmpty) {
+                error = TripStrings.emptySwitch;
+              } else if (v != null) {
+                d.kind = v;
+              }
+            }),
+            field('notes', d.notes, (v) => d.notes = v),
+            if (d.version > 0) field('reason', d.reason, (v) => d.reason = v),
+          ],
+          if (step == 2) ...[
+            ..._stopFields(),
+            for (final c in d.consignments) consignment(c, pricing: false),
+            if (d.kind == 'LOADED')
+              BigActionButton(
+                label: L10n.addConsignment,
+                outline: true,
+                onPressed: busy
+                    ? null
+                    : () => setState(
+                        () => d.consignments.add(DraftConsignment()),
+                      ),
+              ),
+          ],
+          if (step == 3) ...[
+            for (final c in d.consignments) consignment(c, details: false),
+            if (d.consignments.isEmpty)
+              const TaskLabel(
+                L10n.draftQuotesArePotentialFareNoEarningsOrPayment,
+                weight: FontWeight.w400,
+              ),
+          ],
+          if (step == 4) reviewSummary(),
+          if (error != null)
+            BilingualOwnedText(error!, key: const Key('trip-error')),
+          if (busy) const LinearProgressIndicator(),
+          BigActionButton(
+            label: step < 4 ? L10n.next : L10n.reviewAndSaveDraft,
+            onPressed: busy || (step == 4 && conflicted)
+                ? null
+                : step < 4
+                ? () => moveStep(step + 1)
+                : save,
+          ),
+        ],
+      ),
+    ),
+  );
+
   @override
-  Widget build(BuildContext context) => PopScope(
+  Widget build(BuildContext context) =>
+      TaskPresentation.of(context) ? _taskEditor() : _previousEditor(context);
+
+  Widget _previousEditor(BuildContext context) => PopScope(
     canPop: !busy,
     child: CallbackShortcuts(
       bindings: {
@@ -2241,92 +2698,7 @@ class _TripEditorState extends State<TripEditor> {
                             field('reason', d.reason, (v) => d.reason = v),
                         ],
                         if (step == 1) ...[
-                          const BilingualText(L10n.pickupDropStops),
-                          for (final s in d.stops)
-                            Card(
-                              key: ValueKey(s.id),
-                              child: Padding(
-                                padding: const EdgeInsets.all(12),
-                                child: Column(
-                                  children: [
-                                    BilingualText(
-                                      L10n.stop.withValues([
-                                        d.stops.indexOf(s) + 1,
-                                      ]),
-                                    ),
-                                    choice(
-                                      '${s.id}:kind',
-                                      s.kind,
-                                      ['PICKUP', 'DROP', 'OTHER'],
-                                      (v) {
-                                        if (v != null) s.kind = v;
-                                      },
-                                      label: 'Stop kind',
-                                    ),
-                                    field(
-                                      '${s.id}:address',
-                                      s.address,
-                                      (v) => s.address = v,
-                                      label: TripStrings.address,
-                                    ),
-                                    Wrap(
-                                      children: [
-                                        TextButton(
-                                          onPressed:
-                                              busy || d.stops.indexOf(s) == 0
-                                              ? null
-                                              : () => setState(() {
-                                                  final i = d.stops.indexOf(s);
-                                                  d.stops.removeAt(i);
-                                                  d.stops.insert(i - 1, s);
-                                                }),
-                                          child: const BilingualCaption(
-                                            L10n.moveUp,
-                                          ),
-                                        ),
-                                        TextButton(
-                                          onPressed:
-                                              busy ||
-                                                  d.stops.indexOf(s) ==
-                                                      d.stops.length - 1
-                                              ? null
-                                              : () => setState(() {
-                                                  final i = d.stops.indexOf(s);
-                                                  d.stops.removeAt(i);
-                                                  d.stops.insert(i + 1, s);
-                                                }),
-                                          child: const BilingualCaption(
-                                            L10n.moveDown,
-                                          ),
-                                        ),
-                                        TextButton(
-                                          onPressed: busy
-                                              ? null
-                                              : () => setState(() {
-                                                  if (d.stopUsed(s.id)) {
-                                                    error =
-                                                        TripStrings.stopInUse;
-                                                  } else {
-                                                    d.stops.remove(s);
-                                                  }
-                                                }),
-                                          child: const BilingualCaption(
-                                            L10n.remove,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          TextButton(
-                            onPressed: busy
-                                ? null
-                                : () =>
-                                      setState(() => d.stops.add(DraftStop())),
-                            child: const BilingualCaption(L10n.addStop),
-                          ),
+                          ..._stopFields(),
                           for (final c in d.consignments) consignment(c),
                           if (d.kind == 'LOADED')
                             TextButton(
@@ -2828,6 +3200,7 @@ class _TripDetailState extends State<TripDetail> {
 
   @override
   Widget build(BuildContext context) {
+    final taskView = TaskPresentation.of(context);
     final detailBody = FutureBuilder<Map<String, dynamic>>(
       future: data,
       builder: (context, snapshot) {
@@ -2856,40 +3229,44 @@ class _TripDetailState extends State<TripDetail> {
                     L10n.draftSavedServerCalculatedAmountsShownBelow,
                   ),
                 // Pure identifiers print once, LTR, with no Urdu mirror.
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      '${r['trip_number']} · ${r['registration']}',
-                      style: Theme.of(context).textTheme.titleMedium,
-                      textDirection: TextDirection.ltr,
-                    ),
-                    TripStatusBadge(r['state'] as String),
-                  ],
-                ),
+                if (taskView)
+                  RouteCard.record(r)
+                else
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        '${r['trip_number']} · ${r['registration']}',
+                        style: Theme.of(context).textTheme.titleMedium,
+                        textDirection: TextDirection.ltr,
+                      ),
+                      TripStatusBadge(r['state'] as String),
+                    ],
+                  ),
                 const SizedBox(height: 12),
                 _heroTotals(r['totals'] as Map),
                 const SizedBox(height: 12),
-                TripRouteLine(
-                  origin: (r['origin_name'] ?? '').toString(),
-                  originMeta: displayTimestamp(
-                    (r['dispatch_date'] ?? r['planned_dispatch_date'] ?? '')
-                        .toString(),
+                if (!taskView)
+                  TripRouteLine(
+                    origin: (r['origin_name'] ?? '').toString(),
+                    originMeta: displayTimestamp(
+                      (r['dispatch_date'] ?? r['planned_dispatch_date'] ?? '')
+                          .toString(),
+                    ),
+                    destination: (r['destination_name'] ?? '').toString(),
+                    destinationMeta: r['arrival_date'] == null
+                        ? r['state'] == 'DISPATCHED'
+                              ? const Bilingual(
+                                  'trip.awaitingArrival',
+                                  'Awaiting arrival',
+                                  'آمد کا انتظار',
+                                ).inMode(LanguageModeStore.instance.mode.value)
+                              : ''
+                        : displayTimestamp(r['arrival_date']),
+                    stopDots: stops.length,
                   ),
-                  destination: (r['destination_name'] ?? '').toString(),
-                  destinationMeta: r['arrival_date'] == null
-                      ? r['state'] == 'DISPATCHED'
-                            ? const Bilingual(
-                                'trip.awaitingArrival',
-                                'Awaiting arrival',
-                                'آمد کا انتظار',
-                              ).inMode(LanguageModeStore.instance.mode.value)
-                            : ''
-                      : displayTimestamp(r['arrival_date']),
-                  stopDots: stops.length,
-                ),
                 const SizedBox(height: 12),
                 _FactGrid(
                   facts: [

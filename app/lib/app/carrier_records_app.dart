@@ -57,6 +57,7 @@ class _CarrierRecordsAppState extends State<CarrierRecordsApp> {
         observers: [_workspaceObserver],
         builder: (context, state, child) => WorkspaceShell(
           startOnDashboard: widget.startOnDashboard,
+          redesigned: true,
           session: widget.session,
           navigatorKey: _workspaceNavigator,
           canReturnHome: () => _workspaceObserver.canReturnHome,

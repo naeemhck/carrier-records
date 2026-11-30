@@ -7,6 +7,7 @@ import '../../app/karvaan_design.dart';
 import '../../app/karvaan_patterns.dart';
 import '../../app/karvaan_typography.dart';
 import '../../app/shell_header.dart';
+import '../../app/task_design.dart';
 
 import '../masters/master_repository.dart';
 import '../trips/trip_repository.dart';
@@ -261,6 +262,7 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
           tripName = result['label'];
       }
     });
+    if (TaskPresentation.of(context)) reload();
   }
 
   Widget value(
@@ -1286,7 +1288,9 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
           child: SingleChildScrollView(
             child: KarvaanSection(
               padding: const EdgeInsets.all(16),
-              title: L10n.reportPeriod,
+              title: TaskPresentation.of(context)
+                  ? TaskCopy.month
+                  : L10n.reportPeriod,
               child: Wrap(
                 spacing: 12,
                 runSpacing: 12,
@@ -1321,6 +1325,7 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
                         setState(() {
                           kind = v!;
                         });
+                        if (TaskPresentation.of(context)) reload();
                       },
                     ),
                   ),
@@ -1329,16 +1334,24 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
                     child: KarvaanDateField(
                       controller: from,
                       label: L10n.dateFrom,
+                      onChanged: TaskPresentation.of(context) ? reload : null,
                     ),
                   ),
                   SizedBox(
                     width: 190,
-                    child: KarvaanDateField(controller: to, label: L10n.dateTo),
+                    child: KarvaanDateField(
+                      controller: to,
+                      label: L10n.dateTo,
+                      onChanged: TaskPresentation.of(context) ? reload : null,
+                    ),
                   ),
                   SizedBox(
                     width: 200,
                     child: TextField(
                       controller: search,
+                      onSubmitted: TaskPresentation.of(context)
+                          ? (_) => reload()
+                          : null,
                       decoration: bilingualDecoration(
                         context,
                         InputDecoration(
@@ -1368,7 +1381,10 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
                             child: Text(o['name'] as String),
                           ),
                       ],
-                      onChanged: (v) => setState(() => office = v),
+                      onChanged: (v) {
+                        setState(() => office = v);
+                        if (TaskPresentation.of(context)) reload();
+                      },
                     ),
                   ),
                   OutlinedButton(
@@ -1397,17 +1413,21 @@ class _ReportWorkspaceState extends State<ReportWorkspace> {
                       ),
                     ),
                   TextButton(
-                    onPressed: () => setState(() {
-                      vehicle = owner = trip = null;
-                      vehicleName = ownerName = tripName = null;
-                      search.clear();
-                    }),
+                    onPressed: () {
+                      setState(() {
+                        vehicle = owner = trip = null;
+                        vehicleName = ownerName = tripName = null;
+                        search.clear();
+                      });
+                      if (TaskPresentation.of(context)) reload();
+                    },
                     child: const BilingualCaption(L10n.clearRecordFilters),
                   ),
-                  FilledButton(
-                    onPressed: () => reload(),
-                    child: const BilingualCaption(L10n.runReport),
-                  ),
+                  if (!TaskPresentation.of(context))
+                    FilledButton(
+                      onPressed: () => reload(),
+                      child: const BilingualCaption(L10n.runReport),
+                    ),
                 ],
               ),
             ),
