@@ -103,15 +103,22 @@ void main() {
         // Redesign §5.4: the consignment money block is the ledger strip —
         // fare -> −commission -> =net, each amount shown once.
         final page = find.byKey(const ValueKey('trip-detail-scroll'));
+        final heading = find.text(L10n.tripDetails.en);
         final summary = find.byKey(
           const ValueKey('trip-total-customer_charge'),
         );
         final tabsFinder = find.byKey(const ValueKey('detail-tabs'));
         final summaryY = tester.getTopLeft(summary).dy;
         final tabsY = tester.getTopLeft(tabsFinder).dy;
+        final headingY = tester.getTopLeft(heading).dy;
         await tester.ensureVisible(find.byType(LedgerStrip).first);
         await tester.pumpAndSettle();
         expect(tester.getTopLeft(summary).dy, lessThan(summaryY));
+        expect(
+          tester.getTopLeft(heading).dy - headingY,
+          closeTo(tester.getTopLeft(summary).dy - summaryY, 1),
+          reason: 'The Trip details header scrolls with the summary',
+        );
         expect(
           tester.getTopLeft(tabsFinder).dy - tabsY,
           closeTo(tester.getTopLeft(summary).dy - summaryY, 1),

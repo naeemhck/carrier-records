@@ -2931,8 +2931,7 @@ class TripDetail extends StatefulWidget {
   final Future<void> Function(TripDraft) onEdit;
 
   /// Side-panel presentation (reports pass): no Scaffold/AppBar of its
-  /// own — the register's panel supplies the frame and the close action.
-  /// The tab content is identical in both presentations.
+  /// own. Both presentations scroll their header and tabs together.
   final bool embedded;
   final VoidCallback? onClose;
   @override
@@ -3201,14 +3200,33 @@ class _TripDetailState extends State<TripDetail> {
   @override
   Widget build(BuildContext context) {
     final taskView = TaskPresentation.of(context);
+    final refresh = IconButton(
+      onPressed: reload,
+      icon: const Icon(Icons.refresh),
+      tooltip: L10n.searchRefreshAccessibility,
+    );
+    final pageHeader = AppBar(
+      primary: false,
+      toolbarHeight: 88 * MediaQuery.textScalerOf(context).scale(1),
+      title: const BilingualText(L10n.tripDetails),
+      actions: [refresh],
+    );
     final detailBody = FutureBuilder<Map<String, dynamic>>(
       future: data,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return Center(child: BilingualOwnedText(tripError(snapshot.error!)));
+          return Padding(
+            padding: const EdgeInsets.all(16),
+            child: Center(
+              child: BilingualOwnedText(tripError(snapshot.error!)),
+            ),
+          );
         }
         if (!snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
+          return const Padding(
+            padding: EdgeInsets.all(16),
+            child: Center(child: CircularProgressIndicator()),
+          );
         }
         final r = snapshot.data!;
         final stops = r['stops'] as List;
@@ -3622,40 +3640,31 @@ class _TripDetailState extends State<TripDetail> {
           _showInitialTab = false;
           revealTabs();
         }
-        return SingleChildScrollView(
-          key: const ValueKey('trip-detail-scroll'),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                child: heroCard,
-              ),
-              tabBar,
-              Padding(padding: const EdgeInsets.all(16), child: tabContent),
-            ],
-          ),
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: heroCard,
+            ),
+            tabBar,
+            Padding(padding: const EdgeInsets.all(16), child: tabContent),
+          ],
         );
       },
     );
-    if (widget.embedded) {
-      // Side-panel frame (reports pass): the panel owns the chrome; the
-      // detail content below is the same as the full page's.
-      return ColoredBox(
-        color: KarvaanDesign.background,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+    final scrollView = SingleChildScrollView(
+      key: const ValueKey('trip-detail-scroll'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (widget.embedded)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
               child: Row(
                 children: [
                   const Expanded(child: BilingualText(L10n.tripDetails)),
-                  IconButton(
-                    onPressed: reload,
-                    icon: const Icon(Icons.refresh),
-                    tooltip: L10n.searchRefreshAccessibility,
-                  ),
+                  refresh,
                   if (widget.onClose != null)
                     IconButton(
                       onPressed: widget.onClose,
@@ -3664,26 +3673,20 @@ class _TripDetailState extends State<TripDetail> {
                     ),
                 ],
               ),
+            )
+          else
+            SizedBox(
+              height: pageHeader.preferredSize.height,
+              child: pageHeader,
             ),
-            Expanded(child: detailBody),
-          ],
-        ),
-      );
-    }
-    return Scaffold(
-      appBar: AppBar(
-        toolbarHeight: 88 * MediaQuery.textScalerOf(context).scale(1),
-        title: const BilingualText(L10n.tripDetails),
-        actions: [
-          IconButton(
-            onPressed: reload,
-            icon: const Icon(Icons.refresh),
-            tooltip: L10n.searchRefreshAccessibility,
-          ),
+          detailBody,
         ],
       ),
-      body: detailBody,
     );
+    if (widget.embedded) {
+      return ColoredBox(color: KarvaanDesign.background, child: scrollView);
+    }
+    return Scaffold(body: SafeArea(bottom: false, child: scrollView));
   }
 
   Future<void> openLinked(String id) => Navigator.push<void>(

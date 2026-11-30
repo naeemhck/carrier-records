@@ -1,5 +1,7 @@
 # Project memory: Carrier Records
 
+2026-11-30 Trip details scrolling: the title, back or close control, refresh, summary, and tabs share one scroll area. This applies to both the full page and the side panel.
+
 2026-11-30 staff redesign on `final-redesign-test`: the ready-staff entry screens use the task layout, with existing command and repository paths serving the new forms. The live sample audit covered trip entry, expenses, payments, and report-based document issuance. Expenses still require a vehicle. Issued documents use supersession to preserve numbered snapshots. The Reports questions use recorded customer fares and confirmed vehicle costs. The existing operating-profit label describes its own calculation.
 
 2026-11-30 held funds: the Money register opens a read-only trip breakdown for any party with a custody balance. The breakdown uses the register's office scope and period end. The migration passed local verification. Hosted rollout requires applying the migration.
