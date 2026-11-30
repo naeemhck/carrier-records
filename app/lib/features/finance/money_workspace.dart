@@ -19,6 +19,7 @@ class MoneyWorkspace extends StatefulWidget {
     required this.reports,
     required this.onViewTrips,
     this.onPartyStatement,
+    this.onHeldMoney,
   });
   final ReportCommands reports;
   final VoidCallback onViewTrips;
@@ -29,6 +30,8 @@ class MoneyWorkspace extends StatefulWidget {
     Map<String, dynamic> filters,
   )?
   onPartyStatement;
+  final void Function(String party, String name, Map<String, dynamic> filters)?
+  onHeldMoney;
   @override
   State<MoneyWorkspace> createState() => _MoneyWorkspaceState();
 }
@@ -41,7 +44,8 @@ class _MoneyWorkspaceState extends State<MoneyWorkspace> {
   int? _partySortColumn;
   bool _partySortAscending = true;
 
-  Map<String, dynamic> get _filters {
+  late Map<String, dynamic> _filters;
+  Map<String, dynamic> _currentFilters() {
     final now = DateTime.now();
     String two(int v) => v.toString().padLeft(2, '0');
     final from = '${now.year}-${two(now.month)}-01';
@@ -68,6 +72,7 @@ class _MoneyWorkspaceState extends State<MoneyWorkspace> {
   }
 
   void _load() {
+    _filters = _currentFilters();
     monthly = widget.reports.report('MONTHLY_VEHICLE', _filters);
     claims = widget.reports.report('CLAIMS', _filters);
   }
@@ -104,22 +109,29 @@ class _MoneyWorkspaceState extends State<MoneyWorkspace> {
 
   Future<void> openParty(Map row) async {
     final callback = widget.onPartyStatement;
+    final heldMoney = widget.onHeldMoney;
     final id = row['id'];
-    if (callback == null || id is! String) return;
+    if (id is! String) return;
     final values = row['values'] as Map;
     final name = row['name'] as String;
     final options = [
-      if (_nonZero(values['customer_outstanding']))
+      if (callback != null && _nonZero(values['customer_outstanding']))
         (
           'CUSTOMER_STATEMENT',
           L10n.customerOutstanding,
           values['customer_outstanding'],
         ),
-      if (_nonZero(values['owner_due']))
+      if (callback != null && _nonZero(values['owner_due']))
         ('OWNER_STATEMENT', L10n.settlementsDue, values['owner_due']),
-      if (_nonZero(values['custody']))
-        ('BROKER_MONTHLY', L10n.moneyHeld, values['custody']),
+      if (heldMoney != null && _nonZero(values['custody']))
+        ('HELD_MONEY', L10n.moneyHeld, values['custody']),
     ];
+    final filters = _filters;
+    if (options.isEmpty) return;
+    if (options.length == 1 && options.single.$1 == 'HELD_MONEY') {
+      heldMoney!(id, name, filters);
+      return;
+    }
     final kind = await showDialog<String>(
       context: context,
       builder: (dialog) => SimpleDialog(
@@ -136,7 +148,12 @@ class _MoneyWorkspaceState extends State<MoneyWorkspace> {
         ],
       ),
     );
-    if (mounted && kind != null) callback(kind, id, name, _filters);
+    if (!mounted || kind == null) return;
+    if (kind == 'HELD_MONEY') {
+      heldMoney!(id, name, filters);
+    } else {
+      callback!(kind, id, name, filters);
+    }
   }
 
   Widget _partyTable() => FutureBuilder<Map<String, dynamic>>(
@@ -223,7 +240,9 @@ class _MoneyWorkspaceState extends State<MoneyWorkspace> {
                 cells: [
                   DataCell(
                     Text((r['name'] ?? '').toString()),
-                    onTap: widget.onPartyStatement == null
+                    onTap:
+                        widget.onPartyStatement == null &&
+                            widget.onHeldMoney == null
                         ? widget.onViewTrips
                         : () => openParty(r),
                   ),

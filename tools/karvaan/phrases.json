@@ -8644,5 +8644,14 @@
     "origins": [
       "ui-small-fix-round"
     ]
+  },
+  {
+    "key": "noLinkedTrip",
+    "semantic_key": "ui.noLinkedTrip",
+    "en": "No linked trip",
+    "ur": "ٹرپ سے منسلک نہیں",
+    "origins": [
+      "held-money-workspace"
+    ]
   }
 ]

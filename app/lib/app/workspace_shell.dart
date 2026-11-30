@@ -1,4 +1,5 @@
 import '../features/finance/payment_workspace.dart';
+import '../features/finance/held_money_workspace.dart';
 import '../features/finance/payment_model.dart';
 import 'karvaan_typography.dart';
 
@@ -182,6 +183,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             ),
     );
     final client = session.client;
+    final reports = ReportRepository(client);
     final offices = (p['offices'] as List)
         .map((o) => Map<String, dynamic>.from(o as Map))
         .toList();
@@ -332,7 +334,22 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       // Money is balances-first (plan §5.5): party balances up front, the
       // money-mode trip list one tap away inside it.
       WorkspaceDestination.money => MoneyWorkspace(
-        reports: ReportRepository(client),
+        reports: reports,
+        onHeldMoney: (party, name, filters) {
+          widget.navigatorKey.currentState!.push<void>(
+            MaterialPageRoute(
+              builder: (_) => guard(
+                HeldMoneyWorkspace(
+                  holderName: name,
+                  load: (offset) =>
+                      reports.heldMoney(party, filters, offset: offset),
+                  openTrip: (id) =>
+                      open(WorkspaceDestination.trips, initialTripId: id),
+                ),
+              ),
+            ),
+          );
+        },
         onPartyStatement: (kind, party, name, filters) {
           widget.navigatorKey.currentState!.push<void>(
             MaterialPageRoute(
@@ -343,7 +360,6 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                     'report_kind': kind,
                     'recipient_kind': switch (kind) {
                       'OWNER_STATEMENT' => 'OWNER',
-                      'BROKER_MONTHLY' => 'BROKER',
                       _ => 'CUSTOMER',
                     },
                     'recipient_id': party,
@@ -362,7 +378,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       WorkspaceDestination.expenses => expensesPage(),
       WorkspaceDestination.dashboard ||
       WorkspaceDestination.reports => ReportWorkspace(
-        reports: ReportRepository(client),
+        reports: reports,
         trips: trips,
         masters: masters,
         offices: offices,

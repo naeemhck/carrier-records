@@ -11,6 +11,17 @@ abstract interface class ReportCommands {
 class ReportRepository implements ReportCommands {
   ReportRepository(this.client);
   final SupabaseClient client;
+  Future<Map<String, dynamic>> heldMoney(
+    String holder,
+    Map<String, dynamic> filters, {
+    int offset = 0,
+  }) async => Map<String, dynamic>.from(
+    await client.rpc(
+      'get_party_held_money',
+      params: {'holder_id': holder, 'filters': filters, 'page_offset': offset},
+    ) as Map,
+  );
+
   @override
   Future<Map<String, dynamic>> report(
     String kind,
