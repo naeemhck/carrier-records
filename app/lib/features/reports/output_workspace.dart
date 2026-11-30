@@ -471,54 +471,27 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
             ),
           ),
         ),
-      // Preview header row: the badge (the preview's title) with the
-      // download/print actions beside it, not stacked above the document
-      // (GUI handoff group 4). The actions wrap under the badge on
-      // narrow widths.
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: KarvaanDesign.muted,
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              child: BilingualText(L10n.preview),
-            ),
+      if (widget.documents != null &&
+          ['CUSTOMER_INVOICE', 'PAYMENT_RECEIPT'].contains(report) &&
+          recipient != 'INTERNAL')
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: FilledButton(
+            onPressed: busy ? null : issueDocument,
+            child: const BilingualCaption(L10n.issueDocument),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (widget.documents != null &&
-                    ['CUSTOMER_INVOICE', 'PAYMENT_RECEIPT'].contains(report) &&
-                    recipient != 'INTERNAL')
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: FilledButton(
-                      onPressed: busy ? null : issueDocument,
-                      child: const BilingualCaption(L10n.issueDocument),
-                    ),
-                  ),
-                if (widget.exporter != null)
-                  OutputFileActions(
-                    key: ValueKey(
-                      report == 'CUSTOMER_INVOICE' ? invoiceLanguage : report,
-                    ),
-                    service: widget.exporter!,
-                    load: () => widget.exporter!.live(command),
-                    invoiceLanguage: report == 'CUSTOMER_INVOICE'
-                        ? InvoiceLanguage.values.byName(invoiceLanguage.name)
-                        : null,
-                  ),
-              ],
-            ),
+        ),
+      if (widget.exporter != null)
+        OutputFileActions(
+          key: ValueKey(
+            report == 'CUSTOMER_INVOICE' ? invoiceLanguage : report,
           ),
-        ],
-      ),
+          service: widget.exporter!,
+          load: () => widget.exporter!.live(command),
+          invoiceLanguage: report == 'CUSTOMER_INVOICE'
+              ? InvoiceLanguage.values.byName(invoiceLanguage.name)
+              : null,
+        ),
       const SizedBox(height: 12),
       invoicePreview(
         OutputPreview(
@@ -690,124 +663,121 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
         ],
       ),
     );
+    final recordFilters = ExpansionTile(
+      title: const BilingualText(L10n.filters),
+      initiallyExpanded:
+          office != null ||
+          vehicle != null ||
+          owner != null ||
+          search.text.isNotEmpty,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            children: [
+              SizedBox(
+                width: 200,
+                child: TextField(
+                  controller: search,
+                  enabled: !busy,
+                  decoration: bilingualDecoration(
+                    context,
+                    InputDecoration(
+                      label: BilingualCaption(L10n.tripVehicleSearch),
+                    ),
+                  ),
+                  onChanged: (_) => changed(),
+                ),
+              ),
+              SizedBox(
+                width: 220,
+                child: KarvaanChoiceField<String>(
+                  key: ValueKey(office),
+                  initialValue: office,
+                  decoration: bilingualDecoration(
+                    context,
+                    InputDecoration(label: BilingualCaption(L10n.officeScope)),
+                  ),
+                  items: [
+                    const DropdownMenuItem<String>(
+                      value: null,
+                      child: BilingualText(L10n.allPermittedOffices),
+                    ),
+                    for (final o in widget.offices)
+                      DropdownMenuItem(
+                        value: o['id'] as String,
+                        child: Text(o['name'] as String),
+                      ),
+                  ],
+                  onChanged: busy
+                      ? null
+                      : (v) => setState(() {
+                          office = v;
+                          preview = null;
+                        }),
+                ),
+              ),
+              OutlinedButton(
+                onPressed: busy ? null : () => pick('VEHICLE'),
+                child: BilingualCaption(
+                  (vehicleName != null
+                      ? Bilingual.data(vehicleName)
+                      : L10n.selectVehicle),
+                ),
+              ),
+              OutlinedButton(
+                onPressed: busy ? null : () => pick('OWNER'),
+                child: BilingualCaption(
+                  (ownerName != null
+                      ? Bilingual.data(ownerName)
+                      : L10n.selectHistoricalOwner),
+                ),
+              ),
+              TextButton(
+                onPressed: busy
+                    ? null
+                    : () => setState(() {
+                        vehicle = vehicleName = owner = ownerName = null;
+                        office = null;
+                        search.clear();
+                        preview = null;
+                        validationMessage = null;
+                      }),
+                child: const BilingualCaption(L10n.clearRecordFilters),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
     final setPeriod = KarvaanSection(
-      title: L10n.setPeriodRecordStep,
+      title: L10n.reportPeriod,
       padding: const EdgeInsets.all(16),
       child: Wrap(
         spacing: 12,
         runSpacing: 12,
         children: [
-          if (!needsTrip)
-            SizedBox(
-              width: 190,
-              child: KarvaanDateField(
-                controller: from,
-                label: L10n.dateFrom,
-                onChanged: changed,
-                enabled: !busy,
-              ),
+          SizedBox(
+            width: 190,
+            child: KarvaanDateField(
+              controller: from,
+              label: L10n.dateFrom,
+              onChanged: changed,
+              enabled: !busy,
             ),
-          if (!needsTrip)
-            SizedBox(
-              width: 190,
-              child: KarvaanDateField(
-                controller: to,
-                label: L10n.dateTo,
-                onChanged: changed,
-                enabled: !busy,
-              ),
-            ),
-          ExpansionTile(
-            title: const BilingualText(L10n.filters),
-            initiallyExpanded:
-                office != null ||
-                vehicle != null ||
-                owner != null ||
-                search.text.isNotEmpty,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Wrap(
-                  spacing: 12,
-                  runSpacing: 10,
-                  children: [
-                    SizedBox(
-                      width: 200,
-                      child: TextField(
-                        controller: search,
-                        enabled: !busy,
-                        decoration: bilingualDecoration(
-                          context,
-                          InputDecoration(
-                            label: BilingualCaption(L10n.tripVehicleSearch),
-                          ),
-                        ),
-                        onChanged: (_) => changed(),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 220,
-                      child: KarvaanChoiceField<String>(
-                        key: ValueKey(office),
-                        initialValue: office,
-                        decoration: bilingualDecoration(
-                          context,
-                          InputDecoration(
-                            label: BilingualCaption(L10n.officeScope),
-                          ),
-                        ),
-                        items: [
-                          const DropdownMenuItem<String>(
-                            value: null,
-                            child: BilingualText(L10n.allPermittedOffices),
-                          ),
-                          for (final o in widget.offices)
-                            DropdownMenuItem(
-                              value: o['id'] as String,
-                              child: Text(o['name'] as String),
-                            ),
-                        ],
-                        onChanged: busy
-                            ? null
-                            : (v) => setState(() {
-                                office = v;
-                                preview = null;
-                              }),
-                      ),
-                    ),
-                    OutlinedButton(
-                      onPressed: busy ? null : () => pick('VEHICLE'),
-                      child: BilingualCaption(
-                        (vehicleName != null
-                            ? Bilingual.data(vehicleName)
-                            : L10n.selectVehicle),
-                      ),
-                    ),
-                    OutlinedButton(
-                      onPressed: busy ? null : () => pick('OWNER'),
-                      child: BilingualCaption(
-                        (ownerName != null
-                            ? Bilingual.data(ownerName)
-                            : L10n.selectHistoricalOwner),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: busy
-                          ? null
-                          : () => setState(() {
-                              vehicle = vehicleName = owner = ownerName = null;
-                              office = null;
-                              search.clear();
-                              preview = null;
-                              validationMessage = null;
-                            }),
-                      child: const BilingualCaption(L10n.clearRecordFilters),
-                    ),
-                  ],
-                ),
-              ),
-            ],
           ),
+          SizedBox(
+            width: 190,
+            child: KarvaanDateField(
+              controller: to,
+              label: L10n.dateTo,
+              onChanged: changed,
+              enabled: !busy,
+            ),
+          ),
+          recordFilters,
         ],
       ),
     );
@@ -1034,7 +1004,7 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
                   ),
                 chooseReport,
                 const SizedBox(height: 12),
-                setPeriod,
+                if (needsTrip) Card(child: recordFilters) else setPeriod,
                 if (s != null) ...[const SizedBox(height: 12), customize(s)],
               ],
             ),
@@ -1065,10 +1035,6 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
         ),
       ],
     );
-    // Header (GUI handoff groups 3 + 9; header compaction): the page is
-    // "Create report" — "Outputs" named nothing the user does here. The
-    // title now lives in the shell's single header row; Issued documents
-    // stays in the slim flow bar directly under it, beside the steps.
     final pageTitle = widget.supersedesId == null
         ? L10n.createReport
         : L10n.supersedingDocument;
@@ -1146,7 +1112,7 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
         body: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            flowBar,
+            if (widget.documents != null) flowBar,
             Expanded(child: content),
           ],
         ),
@@ -1585,40 +1551,38 @@ class OutputPreview extends StatelessWidget {
                   ),
                 ],
               ),
-            const Divider(),
-            // Document footer: the audit note as one caption line, then
-            // the records/page line with its page controls.
-            BilingualText(
-              L10n.currentEffectiveRecordsEarlierPeriodsCanChangeAfterAudited,
-              style: type.bodySmall?.copyWith(color: KarvaanDesign.secondary),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                if (offset > 0 || data['has_more'] == true)
+            if (!invoice && kind != 'PAYMENT_RECEIPT') ...[
+              const Divider(),
+              BilingualText(
+                L10n.currentEffectiveRecordsEarlierPeriodsCanChangeAfterAudited,
+                style: type.bodySmall?.copyWith(color: KarvaanDesign.secondary),
+              ),
+            ],
+            if (offset > 0 || data['has_more'] == true)
+              Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
                   TextButton(
                     onPressed: busy || offset == 0
                         ? null
                         : () => onPage(offset - 50),
                     child: const BilingualCaption(L10n.previousPreviewPage),
                   ),
-                BilingualText(
-                  L10n.recordsPage.withValues([
-                    data['row_count'],
-                    offset ~/ 50 + 1,
-                  ]),
-                ),
-                if (offset > 0 || data['has_more'] == true)
+                  BilingualText(
+                    L10n.recordsPage.withValues([
+                      data['row_count'],
+                      offset ~/ 50 + 1,
+                    ]),
+                  ),
                   TextButton(
                     onPressed: busy || data['has_more'] != true
                         ? null
                         : () => onPage(offset + 50),
                     child: const BilingualCaption(L10n.nextPreviewPage),
                   ),
-              ],
-            ),
+                ],
+              ),
           ],
         ),
       ),

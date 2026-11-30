@@ -530,3 +530,5 @@ Typography supplemental audit2026-10-19: static source/history424files/1065blobs
 2026-11-29 — Dashboard and trip details now scroll continuously across viewport sizes. Verified with Flutter analyze, 303 passing Flutter tests, the synthetic web release build, and Chrome wheel scrolling over both reported areas at 1440 × 640.
 
 2026-11-30 — Reworked ready-staff dashboard and trip context, balance and payment shortcuts, report generation, and English/Urdu/bilingual invoice previews and exports. Full suite 305 passed, followed by five focused preview tests including the new invoice language selector. Static analysis clean. Synthetic report, invoice, and receipt payloads match PDF/XLSX inputs. English and Urdu invoice samples render on one page, and XLSX validation confirms exact numeric values and correct reading direction. Chrome confirmed the vehicle-report downloads and trip expense shortcut with synthetic records.
+
+2026-11-30 — Publication cleanup removes the preview badge, redundant lifetime date heading, invoice and receipt audit prose, and single-page controls. The focused report, invoice and layout suites passed 19 tests.
