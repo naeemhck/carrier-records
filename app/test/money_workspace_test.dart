@@ -1,6 +1,7 @@
 import 'package:carrier_records/app/bilingual.dart';
 import 'package:carrier_records/app/karvaan_design.dart';
 import 'package:carrier_records/features/finance/money_workspace.dart';
+import 'package:carrier_records/features/finance/held_money_workspace.dart';
 import 'package:carrier_records/features/reports/report_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,6 +26,11 @@ class MoneyFake implements ReportCommands {
               'owner_due': '0.00',
               'custody': '3000.00',
             },
+          },
+          {
+            'id': 'driver',
+            'name': 'Synthetic driver',
+            'values': {'custody': '4500.00'},
           },
           {
             'name': 'Settled party',
@@ -64,6 +70,60 @@ class MoneyFake implements ReportCommands {
 }
 
 void main() {
+  testWidgets('a driver opens held money with the selected period', (t) async {
+    final opened = <Object>[];
+    await t.pumpWidget(
+      MaterialApp(
+        home: MoneyWorkspace(
+          reports: MoneyFake(),
+          onViewTrips: () {},
+          onHeldMoney: (id, name, filters) =>
+              opened.addAll([id, name, filters]),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.text('Synthetic driver'));
+    expect(opened.take(2), ['driver', 'Synthetic driver']);
+    expect(opened.last, contains('to'));
+  });
+
+  testWidgets('held money shows the scoped total and links only trip rows', (
+    t,
+  ) async {
+    final opened = <String>[];
+    await t.pumpWidget(
+      MaterialApp(
+        home: HeldMoneyWorkspace(
+          holderName: 'Synthetic driver',
+          load: (_) async => {
+            'scope': 'All offices',
+            'as_of': '2026-11-30',
+            'total': '4500.00',
+            'has_more': false,
+            'rows': [
+              {
+                'trip_id': 'trip-1',
+                'trip_number': 'TRP-01',
+                'registration': 'DEMO-11',
+                'amount': '3000.00',
+              },
+              {'trip_id': null, 'trip_number': null, 'amount': '1500.00'},
+            ],
+          },
+          openTrip: opened.add,
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('PKR 4,500.00'), findsOneWidget);
+    await t.tap(find.text('No linked trip'));
+    expect(opened, isEmpty);
+    await t.tap(find.text('TRP-01'));
+    expect(opened, ['trip-1']);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('money workspace is balances-first with a party table', (
     t,
   ) async {

@@ -54,6 +54,7 @@ class PreviewBackend extends http.BaseClient {
     'get_trip_financials' => _tripFinancials(params['trip_id']),
     'list_financial_history' => {'rows': const []},
     'get_scoped_report' => _report('${params['report_kind']}', params),
+    'get_party_held_money' => PreviewOutputs.heldMoney(params),
     'list_master_records' => _masters('${params['kind']}'),
     'list_expenses' => _expenses,
     'list_issued_documents' => {'rows': _documents, 'has_more': false},
@@ -329,7 +330,7 @@ class PreviewBackend extends http.BaseClient {
             fixture.owner,
             -(fixture.fare - fixture.fare ~/ 10),
           ),
-          balance('CUSTODY_RECEIVABLE', fixture.broker, fixture.paid),
+          balance('CUSTODY_RECEIVABLE', fixture.holder, fixture.paid),
         ],
       ],
       'claims': [
@@ -367,10 +368,26 @@ class PreviewBackend extends http.BaseClient {
         });
     final data = read('INTERNAL');
     final rows = <Map<String, dynamic>>[];
+    String custody(String id) =>
+        PreviewOutputs.heldMoney({
+              'holder_id': id,
+              'filters': {...filters, 'to': filters['to'] ?? '9999-12-31'},
+            })['total']
+            as String;
     if (kind == 'CLAIMS' || kind == 'MONTHLY_OWNER') {
       for (final entry in PreviewOutputs.names.entries) {
         final isCustomer = ['party-1', 'party-2'].contains(entry.key);
         final isBroker = entry.key == 'party-6';
+        if (entry.key == 'party-7') {
+          if (kind == 'CLAIMS' && custody(entry.key) != '0.00') {
+            rows.add({
+              'id': entry.key,
+              'name': entry.value,
+              'values': {'custody': custody(entry.key)},
+            });
+          }
+          continue;
+        }
         if (kind == 'MONTHLY_OWNER' && (isCustomer || isBroker)) continue;
         final scoped = read(
           isCustomer
@@ -384,7 +401,10 @@ class PreviewBackend extends http.BaseClient {
         rows.add({
           'id': entry.key,
           'name': entry.value,
-          'values': scoped['totals'],
+          'values': {
+            ...scoped['totals'] as Map,
+            if (kind == 'CLAIMS') 'custody': custody(entry.key),
+          },
         });
       }
     } else {
@@ -397,7 +417,11 @@ class PreviewBackend extends http.BaseClient {
       }
     }
     return {
-      'totals': data['totals'],
+      'totals': {
+        ...data['totals'] as Map,
+        if (kind == 'MONTHLY_VEHICLE' || kind == 'CLAIMS')
+          'custody': PreviewOutputs.totalHeldMoney(filters),
+      },
       'rows': rows,
       'row_count': rows.length,
       'has_more': false,

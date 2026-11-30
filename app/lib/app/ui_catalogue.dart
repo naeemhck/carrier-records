@@ -5918,6 +5918,12 @@ abstract final class L10n {
   );
   static const enterYourUsernameAndPasswordAccessibility =
       "Enter your username and password.. اپنا صارف نام اور پاس ورڈ درج کریں۔";
+  static const noLinkedTrip = Bilingual(
+    "ui.noLinkedTrip",
+    "No linked trip",
+    "ٹرپ سے منسلک نہیں",
+  );
+  static const noLinkedTripAccessibility = "No linked trip. ٹرپ سے منسلک نہیں";
   static const values = <Bilingual>[
     brand,
     askYourAdministratorToConfigureThisInstallationForStaff,
@@ -6874,5 +6880,6 @@ abstract final class L10n {
     noMatchesForFilters,
     noExpensesInYourCurrentScope,
     enterYourUsernameAndPassword,
+    noLinkedTrip,
   ];
 }

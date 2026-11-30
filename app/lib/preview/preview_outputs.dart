@@ -17,6 +17,7 @@ class PreviewOutputs {
       customer: 'party-1',
       owner: 'party-3',
       broker: 'party-6',
+      holder: 'party-7',
       fare: 18500000,
       cost: 4100000,
       paid: 10000000,
@@ -32,6 +33,7 @@ class PreviewOutputs {
       customer: 'party-2',
       owner: 'party-4',
       broker: 'party-6',
+      holder: 'party-6',
       fare: 23500000,
       cost: 5000000,
       paid: 11500000,
@@ -47,6 +49,7 @@ class PreviewOutputs {
       customer: 'party-1',
       owner: 'party-5',
       broker: 'party-6',
+      holder: 'party-7',
       fare: 13000000,
       cost: 3100000,
       paid: 9000000,
@@ -59,6 +62,7 @@ class PreviewOutputs {
     'party-4': 'ڈیمو مالک ب',
     'party-5': 'Demo Owner C',
     'party-6': 'Demo Broker',
+    'party-7': 'Demo Driver',
   };
   static const offices = {
     'office-khi': 'Karachi',
@@ -110,6 +114,53 @@ class PreviewOutputs {
 
   static String money(int paisa) =>
       '${paisa ~/ 100}.${(paisa % 100).toString().padLeft(2, '0')}';
+
+  static Iterable<({String trip, String number, String plate, int paid})>
+  _heldMoneyRows(Map filters, {String? holder}) {
+    final asOf = filters['to'] as String? ?? '9999-12-31';
+    final office = filters['office_id'];
+    return [
+      for (final row in fixtures)
+        if ((holder == null || row.holder == holder) &&
+            row.day.compareTo(asOf) <= 0 &&
+            (office == null || office == row.from || office == row.to))
+          (
+            trip: row.trip,
+            number: row.number,
+            plate: row.plate,
+            paid: row.paid,
+          ),
+    ];
+  }
+
+  static String totalHeldMoney(Map filters) =>
+      money(_heldMoneyRows(filters).fold(0, (total, row) => total + row.paid));
+
+  static Map<String, dynamic> heldMoney(Map params) {
+    final filters = params['filters'] as Map;
+    final asOf = filters['to'] as String;
+    final offset = params['page_offset'] as int? ?? 0;
+    final selected = _heldMoneyRows(
+      filters,
+      holder: params['holder_id'] as String,
+    );
+    return {
+      'scope': offices[filters['office_id']] ?? 'All offices',
+      'as_of': asOf,
+      'total': money(selected.fold(0, (total, row) => total + row.paid)),
+      'has_more': selected.length > offset + 50,
+      'rows': [
+        for (final row in selected.skip(offset).take(50))
+          {
+            'trip_id': row.trip,
+            'trip_number': row.number,
+            'registration': row.plate,
+            'amount': money(row.paid),
+          },
+      ],
+    };
+  }
+
   static Map<String, dynamic> field(String key, Set<String> headers) => {
     'field_key': key,
     'label': labels[key] ?? reportLabels[key]!,
@@ -224,7 +275,9 @@ class PreviewOutputs {
               'owner_due': f.fare * 9 ~/ 10,
               'brokerage': f.fare ~/ 10,
               'brokerage_due': f.fare ~/ 10,
-              'custody': f.paid,
+              'custody': recipient == 'BROKER' && party != f.holder
+                  ? 0
+                  : f.paid,
               if (report == 'CUSTOMER_INVOICE') 'invoice_total': f.fare,
             };
       for (final key in amounts.keys.where(

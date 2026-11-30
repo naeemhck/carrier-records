@@ -53,6 +53,25 @@ void main() {
     await expectLater(trips.save('id', 'request', 0, {}), throwsA(anything));
   });
 
+  test('preview driver custody reconciles to the contributing trips', () async {
+    final reports = ReportRepository(PreviewSession().client);
+    final filters = {'from': '2026-11-01', 'to': '2026-11-30'};
+    final claims = await reports.report('CLAIMS', filters);
+    final monthly = await reports.report('MONTHLY_VEHICLE', filters);
+    expect(monthly['totals']['custody'], '305000.00');
+    expect(monthly['totals']['custody'], claims['totals']['custody']);
+    final driver = (claims['rows'] as List).singleWhere(
+      (row) => row['name'] == 'Demo Driver',
+    );
+    final details = await reports.heldMoney(driver['id'] as String, filters);
+    expect(details['total'], driver['values']['custody']);
+    expect(details['total'], '190000.00');
+    expect((details['rows'] as List).map((row) => row['trip_number']), [
+      'TRP-000115',
+      'TRP-000116',
+    ]);
+  });
+
   testWidgets(
     'invoice language changes the preview without reloading records',
     (tester) async {
