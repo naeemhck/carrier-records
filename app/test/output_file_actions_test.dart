@@ -3,6 +3,7 @@ import 'bilingual_finders.dart';
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:carrier_records/features/reports/bilingual_output.dart';
 import 'package:carrier_records/features/reports/document_repository.dart';
 import 'package:carrier_records/features/reports/output_export_service.dart';
 import 'package:carrier_records/features/reports/output_file_actions.dart';
@@ -49,6 +50,29 @@ class Destination implements OutputDestination {
   @override
   Future<bool> print(Uint8List bytes, String name) =>
       throw UnimplementedError();
+}
+
+class UnresponsivePrintDestination extends Destination {
+  final printing = Completer<bool>();
+  bool started = false;
+
+  @override
+  Future<bool> print(Uint8List bytes, String name) {
+    expect(String.fromCharCodes(bytes.take(4)), '%PDF');
+    started = true;
+    return printing.future;
+  }
+}
+
+class SamplePdfService extends OutputExportService {
+  SamplePdfService(Commands commands) : super(commands, commands);
+
+  @override
+  Future<Uint8List> generate(
+    Map<String, dynamic> payload,
+    String format, {
+    InvoiceLanguage language = InvoiceLanguage.bilingual,
+  }) async => Uint8List.fromList(utf8.encode('%PDF'));
 }
 
 void main() {
@@ -104,6 +128,34 @@ void main() {
       ),
       findsNothing,
     );
+  });
+
+  testWidgets('A print timeout restores the download controls', (tester) async {
+    final commands = Commands(), destination = UnresponsivePrintDestination();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: OutputFileActions(
+            service: SamplePdfService(commands),
+            destination: destination,
+            load: () async => exportFixture(),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Print'));
+    await tester.pump();
+    expect(destination.started, isTrue);
+    destination.printing.completeError(TimeoutException('Print dialog'));
+    await tester.pumpAndSettle();
+    expect(
+      englishTextContaining('Download the PDF to print it'),
+      findsOneWidget,
+    );
+    final download = tester.widget<OutlinedButton>(
+      find.widgetWithText(OutlinedButton, 'Save / share PDF'),
+    );
+    expect(download.onPressed, isNotNull);
   });
 
   for (final confirmed in [true, false]) {

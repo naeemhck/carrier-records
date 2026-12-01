@@ -4191,6 +4191,13 @@ abstract final class L10n {
   );
   static const printJobSubmittedCheckPrinterStatusAccessibility =
       "Print job submitted. Check printer status.. پرنٹ کی درخواست بھیج دی گئی۔ پرنٹر کی حالت دیکھیں۔";
+  static const printUnconfirmedDownloadPdf = Bilingual(
+    "ui.printUnconfirmedDownloadPdf",
+    "Print wasn’t confirmed. Download the PDF to print it.",
+    "پرنٹ کی تصدیق نہیں ہوئی۔ پرنٹ کرنے کے لیے PDF ڈاؤن لوڈ کریں۔",
+  );
+  static const printUnconfirmedDownloadPdfAccessibility =
+      "Print wasn’t confirmed. Download the PDF to print it.. پرنٹ کی تصدیق نہیں ہوئی۔ پرنٹ کرنے کے لیے PDF ڈاؤن لوڈ کریں۔";
   static const shareCompleted = Bilingual(
     "ui.shareCompleted",
     "Share completed.",
@@ -6576,6 +6583,7 @@ abstract final class L10n {
     aCorrectionReasonIsRequired,
     documentWasNotConfirmedRetryTheSameRequestOr,
     printJobSubmittedCheckPrinterStatus,
+    printUnconfirmedDownloadPdf,
     shareCompleted,
     fileSaved,
     saveSharePrintCancelledOrNotConfirmed,

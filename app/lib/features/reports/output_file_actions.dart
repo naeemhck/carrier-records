@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:carrier_records/app/bilingual.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
@@ -45,11 +47,14 @@ class NativeOutputDestination implements OutputDestination {
   }
 
   @override
-  Future<bool> print(Uint8List bytes, String name) => Printing.layoutPdf(
-    onLayout: (_) => bytes,
-    name: name,
-    dynamicLayout: false,
-  );
+  Future<bool> print(Uint8List bytes, String name) {
+    final job = Printing.layoutPdf(
+      onLayout: (_) => bytes,
+      name: name,
+      dynamicLayout: false,
+    );
+    return kIsWeb ? job.timeout(const Duration(seconds: 15)) : job;
+  }
 }
 
 class OutputFileActions extends StatefulWidget {
@@ -96,9 +101,19 @@ class _OutputFileActionsState extends State<OutputFileActions> {
       final name =
           '${identity.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_')}$languageSuffix.$format';
       final destination = widget.destination ?? NativeOutputDestination();
-      final done = operation == 'print'
-          ? await destination.print(bytes, name)
-          : await destination.save(bytes, format, name);
+      final bool done;
+      if (operation == 'print') {
+        try {
+          done = await destination.print(bytes, name);
+        } on TimeoutException {
+          if (mounted) {
+            setState(() => status = L10n.printUnconfirmedDownloadPdf);
+          }
+          return;
+        }
+      } else {
+        done = await destination.save(bytes, format, name);
+      }
       if (mounted) {
         // Statuses use the existing catalogue entries directly — the
         // same strings previously resolved through ownedMessage
