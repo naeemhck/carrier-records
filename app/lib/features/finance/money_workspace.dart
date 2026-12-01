@@ -353,7 +353,7 @@ class _MoneyWorkspaceState extends State<MoneyWorkspace> {
                 for (final (label, key) in moneyQuestions)
                   MoneyAnswerCard(
                     question: label,
-                    amount: totals[key],
+                    amount: totals[key] ?? '0.00',
                     onTap: () => _pushTask(_people(key)),
                   ),
               ],

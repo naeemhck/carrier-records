@@ -357,8 +357,10 @@ class _ReportAnswerState extends State<_ReportAnswer> {
                     : widget.question.title,
                 amount: vehicle
                     ? (first!['values'] as Map)[metric]
-                    : result.totals[metric],
+                    : result.totals[metric] ?? '0.00',
               ),
+              if (result.rows.isEmpty)
+                const TaskLabel(L10n.noRecordsInThisPeriodScope),
               for (final row in result.rows.skip(vehicle ? 1 : 0).take(5))
                 TaskCard(
                   child: Wrap(

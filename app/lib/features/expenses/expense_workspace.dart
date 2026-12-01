@@ -11,6 +11,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/domain/record_context.dart';
 import '../../core/domain/money.dart';
+import '../../core/domain/business_date.dart';
 import '../masters/master_repository.dart';
 import '../trips/trip_repository.dart';
 import '../finance/financial_repository.dart';
@@ -26,6 +27,8 @@ typedef ExpenseGuard = Widget Function(Widget);
 String expenseError(Object e) => e is PostgrestException && e.code == 'PT409'
     ? 'Claims changed. Reload and review.'
     : e is FormatException
+    ? e.message
+    : e is PostgrestException && e.code == 'PREVIEW'
     ? e.message
     : 'Request was not confirmed. Retry the same request; preserve your entry.';
 Future<MasterRecord?> chooseExpenseMaster(
@@ -157,7 +160,12 @@ class _MasterPickerState extends State<_MasterPicker> {
   }
 
   Future<void> load() async {
-    setState(() => busy = true);
+    final query = search.text;
+    final page = offset;
+    setState(() {
+      busy = true;
+      error = null;
+    });
     try {
       final r = await widget.repo.list(
         widget.kind,
@@ -168,16 +176,20 @@ class _MasterPickerState extends State<_MasterPicker> {
         widget.kind,
         r.where((x) => !x.archived).toList(),
       );
-      if (mounted) {
+      if (mounted && search.text == query && offset == page) {
         setState(() {
           rows = promotedResult.rows;
           promoted = promotedResult.promoted;
         });
       }
     } catch (e) {
-      if (mounted) setState(() => error = expenseError(e));
+      if (mounted && search.text == query && offset == page) {
+        setState(() => error = expenseError(e));
+      }
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted && search.text == query && offset == page) {
+        setState(() => busy = false);
+      }
     }
   }
 
@@ -204,7 +216,7 @@ class _MasterPickerState extends State<_MasterPicker> {
               context,
               InputDecoration(label: BilingualCaption(L10n.searchRecords)),
             ),
-            onSubmitted: (_) {
+            onChanged: (_) {
               offset = 0;
               load();
             },
@@ -301,10 +313,21 @@ class _ExpenseWorkspaceState extends State<ExpenseWorkspace> {
   int offset = 0;
   bool busy = false;
   String? error;
+  DateTime _expenseMonth = DateTime.now().toUtc().add(const Duration(hours: 5));
   late Future<Map<String, dynamic>>? monthCosts = readMonthCosts();
 
   Future<Map<String, dynamic>>? readMonthCosts() =>
-      widget.reports?.report('MONTHLY_VEHICLE', taskMonth(DateTime.now()));
+      widget.reports?.report('MONTHLY_VEHICLE', taskMonth(_expenseMonth));
+
+  void _moveExpenseMonth(int months) {
+    setState(() {
+      _expenseMonth = DateTime(
+        _expenseMonth.year,
+        _expenseMonth.month + months,
+      );
+      monthCosts = readMonthCosts();
+    });
+  }
 
   /// Register sort (reports pass): page-local, over the loaded rows.
   int? _expenseSortColumn;
@@ -427,7 +450,13 @@ class _ExpenseWorkspaceState extends State<ExpenseWorkspace> {
             value: row['amount'] as String,
           ),
           Text((row['notes']).toString()),
-          BilingualOwnedText(row['funding_source']),
+          BilingualOwnedText(
+            ExpenseFunding.values
+                    .where((funding) => funding.key == row['funding_source'])
+                    .firstOrNull
+                    ?.label ??
+                row['funding_source'],
+          ),
           if (row['effective'] == false)
             const BilingualText(
               L10n.historicalExpenseVoidedOrReplacedExcludedFromCurrentCosts,
@@ -786,6 +815,30 @@ class _ExpenseWorkspaceState extends State<ExpenseWorkspace> {
     title: L10n.expenses,
     children: [
       if (monthCosts != null)
+        TaskCard(
+          child: Row(
+            children: [
+              IconButton(
+                tooltip: L10n.previous.en,
+                onPressed: () => _moveExpenseMonth(-1),
+                icon: const Icon(Icons.chevron_left),
+              ),
+              Expanded(
+                child: Text(
+                  MaterialLocalizations.of(context)
+                      .formatMonthYear(_expenseMonth),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+              IconButton(
+                tooltip: L10n.next.en,
+                onPressed: () => _moveExpenseMonth(1),
+                icon: const Icon(Icons.chevron_right),
+              ),
+            ],
+          ),
+        ),
+      if (monthCosts != null)
         FutureBuilder(
           future: monthCosts,
           builder: (_, snapshot) {
@@ -799,7 +852,8 @@ class _ExpenseWorkspaceState extends State<ExpenseWorkspace> {
             }
             return MoneyAnswerCard(
               question: TaskCopy.moneySpent,
-              amount: (snapshot.data!['totals'] as Map)['vehicle_cost'],
+              amount:
+                  (snapshot.data!['totals'] as Map)['vehicle_cost'] ?? '0.00',
             );
           },
         ),
@@ -1284,6 +1338,25 @@ class _ExpenseEntryState extends State<ExpenseEntry> {
     }
   }
 
+  void _nextExpenseStep() {
+    setState(() {
+      if (_taskStep == 2) {
+        try {
+          BusinessDate.parse(date.text.trim());
+          if (Money.parse(amount.text.trim()).paisa <= BigInt.zero ||
+              notes.text.trim().isEmpty) {
+            throw const FormatException('Enter a positive amount and notes.');
+          }
+        } on FormatException catch (e) {
+          error = e.message;
+          return;
+        }
+      }
+      error = null;
+      _taskStep++;
+    });
+  }
+
   Future<void> confirm() async {
     setState(() => busy = true);
     request ??= newRecordId();
@@ -1521,6 +1594,13 @@ class _ExpenseEntryState extends State<ExpenseEntry> {
                 inputs[c['line_id']]!,
                 '${c['account_purpose'] == 'OWNER_PAYABLE' ? 'Owner offset' : 'Held cash source'} | remaining ${displayMoney(c['remaining'])}',
               ),
+            if (taskView &&
+                funding == ExpenseFunding.held &&
+                payer != null &&
+                !eligible.any(
+                  (claim) => claim['account_purpose'] == 'CUSTODY_RECEIVABLE',
+                ))
+              const TaskLabel(TaskCopy.noHeldFunds),
           ],
         ),
       ),
@@ -1675,7 +1755,6 @@ class _ExpenseEntryState extends State<ExpenseEntry> {
           title: TaskCopy.addExpense,
           children: [
             if (busy) const LinearProgressIndicator(),
-            if (error != null) BilingualOwnedText(error!),
             if (posted != null) ...[
               MoneyAnswerCard(
                 question: TaskCopy.saved,
@@ -1728,6 +1807,11 @@ class _ExpenseEntryState extends State<ExpenseEntry> {
               ],
               if (_taskStep == 2) ...what,
               if (_taskStep == 3) ...[...fundingDetails, ...proof],
+              if (error != null)
+                BilingualOwnedText(
+                  error!,
+                  style: const TextStyle(color: TaskColors.bad),
+                ),
               if (_taskStep < 3)
                 BigActionButton(
                   label: L10n.next,
@@ -1736,7 +1820,7 @@ class _ExpenseEntryState extends State<ExpenseEntry> {
                           (_taskStep == 0 && category == null) ||
                           (_taskStep == 1 && vehicle == null))
                       ? null
-                      : () => setState(() => _taskStep++),
+                      : _nextExpenseStep,
                 ),
               if (_taskStep == 3)
                 BigActionButton(

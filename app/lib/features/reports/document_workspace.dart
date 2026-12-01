@@ -1,5 +1,6 @@
 import 'package:carrier_records/app/bilingual.dart';
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../app/karvaan_choice_field.dart';
 import '../../app/shell_header.dart';
@@ -115,6 +116,12 @@ class _DocumentWorkspaceState extends State<DocumentWorkspace> {
   Widget _taskDocuments() => TaskPage(
     title: TaskCopy.documents,
     children: [
+      if (widget.onConfigure != null)
+        BigActionButton(
+          label: TaskCopy.createDocument,
+          onPressed: widget.onConfigure,
+          icon: Icons.post_add,
+        ),
       TaskCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -550,10 +557,12 @@ class _IssueDocumentDialogState extends State<IssueDocumentDialog> {
     try {
       final committed = await widget.commands.issue(request!, frozen!);
       if (mounted) Navigator.of(context).pop(committed);
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         setState(
-          () => error = 'Document was not confirmed. Retry the same request, or close and reload issued documents before preparing a changed request.',
+          () => error = e is PostgrestException && e.code == 'PREVIEW'
+              ? e.message
+              : 'Document was not confirmed. Retry the same request, or close and reload issued documents before preparing a changed request.',
         );
       }
     } finally {

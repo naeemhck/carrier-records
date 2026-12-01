@@ -1159,12 +1159,37 @@ const _previewTotalSections = <(Bilingual, List<String>)>[
   (L10n.activityGroup, ['dispatched', 'arrived']),
 ];
 
-/// Document-style preview (reports pass): the on-screen preview reads as
-/// the exported document — company + paired report title, a meta block
-/// (party/record, period, office scope, human generated-at), the records
-/// table, totals in separate financial sections, and a footer with the
-/// record/page line. The raw ISO timestamp and the technical date-bases
-/// block never render here.
+class _ScrollableOutputTable extends StatefulWidget {
+  const _ScrollableOutputTable({required this.child});
+  final Widget child;
+
+  @override
+  State<_ScrollableOutputTable> createState() => _ScrollableOutputTableState();
+}
+
+class _ScrollableOutputTableState extends State<_ScrollableOutputTable> {
+  final controller = ScrollController();
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scrollbar(
+    controller: controller,
+    thumbVisibility: true,
+    child: SingleChildScrollView(
+      controller: controller,
+      scrollDirection: Axis.horizontal,
+      child: widget.child,
+    ),
+  );
+}
+
+/// The preview shows the company, report title, metadata, records, totals and
+/// pagination with a readable timestamp.
 class OutputPreview extends StatelessWidget {
   const OutputPreview({
     super.key,
@@ -1410,8 +1435,7 @@ class OutputPreview extends StatelessWidget {
             if ((data['rows'] as List).isEmpty)
               const BilingualText(L10n.noRecordsInThisPeriodScope),
             if (columns.isNotEmpty && (data['rows'] as List).isNotEmpty)
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
+              _ScrollableOutputTable(
                 child: Directionality(
                   textDirection: rtlInvoice
                       ? TextDirection.rtl
@@ -1425,7 +1449,7 @@ class OutputPreview extends StatelessWidget {
                           )
                         : null,
                     headingRowHeight:
-                        (invoice ? (rtlInvoice ? 64 : 100) : 72) *
+                        (invoice ? (rtlInvoice ? 100 : 148) : 72) *
                         MediaQuery.textScalerOf(c).scale(1),
                     dataRowMinHeight: 48,
                     dataRowMaxHeight: double.infinity,
@@ -1445,8 +1469,6 @@ class OutputPreview extends StatelessWidget {
                                       f['field_key'] as String,
                                       ownedMessage(f['label']),
                                     ),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
                                   )
                                 : BilingualOwnedCaption(f['label'] as String),
                           ),

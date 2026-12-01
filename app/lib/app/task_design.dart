@@ -611,6 +611,41 @@ class LanguageTasks extends StatelessWidget {
 }
 
 abstract final class TaskCopy {
+  static const createDocument = Bilingual(
+    'tasks.createDocument',
+    'Create document',
+    'دستاویز بنائیں',
+  );
+  static const customerRole = Bilingual(
+    'tasks.customerRole',
+    'Customer',
+    'گاہک',
+  );
+  static const discardDraft = Bilingual(
+    'tasks.discardDraft',
+    'Leave without saving this draft?',
+    'یہ مسودہ محفوظ کیے بغیر واپس جائیں؟',
+  );
+  static const keepEditing = Bilingual(
+    'tasks.keepEditing',
+    'Keep editing',
+    'ترمیم جاری رکھیں',
+  );
+  static const discardChanges = Bilingual(
+    'tasks.discardChanges',
+    'Discard changes',
+    'تبدیلیاں ضائع کریں',
+  );
+  static const noHeldFunds = Bilingual(
+    'tasks.noHeldFunds',
+    'This payer has no held funds on this trip.',
+    'اس سفر میں اس ادا کرنے والے کے پاس زیرِ تحویل رقم نہیں۔',
+  );
+  static const noMatchingBalance = Bilingual(
+    'tasks.noMatchingBalance',
+    'This person has no matching balance on this trip.',
+    'اس سفر میں اس فرد کی متعلقہ واجب رقم نہیں۔',
+  );
   static const customerFares = Bilingual(
     'tasks.customerFares',
     'Customer fares',
@@ -711,8 +746,8 @@ abstract final class TaskCopy {
   );
   static const downloadReport = Bilingual(
     'tasks.downloadReport',
-    'Download or print',
-    'ڈاؤن لوڈ یا پرنٹ کریں',
+    'Open print and download options',
+    'پرنٹ اور ڈاؤن لوڈ کے اختیارات کھولیں',
   );
   static const back = Bilingual('tasks.back', 'Back', 'واپس');
   static const language = Bilingual('tasks.language', 'Language', 'زبان');

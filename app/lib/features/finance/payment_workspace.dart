@@ -170,7 +170,9 @@ class _PaymentWorkspaceState extends State<PaymentWorkspace> {
   String message(Object e) => e is FormatException
       ? e.message
       : e is PostgrestException
-      ? (e.code == 'PT409'
+      ? (e.code == 'PREVIEW'
+            ? e.message
+            : e.code == 'PT409'
             ? 'Balances or permissions changed. Reload and review before confirming.'
             : const {
                     'ALLOCATION_MISMATCH':
@@ -255,6 +257,7 @@ class _PaymentWorkspaceState extends State<PaymentWorkspace> {
       );
     }
     final businessDate = BusinessDate.parse(date.text.trim());
+    final totalAmount = Money.parse(amount.text.trim());
     if (reason.text.trim().isEmpty || reason.text.trim().length > 500) {
       throw const FormatException('Enter a reason up to 500 characters.');
     }
@@ -341,7 +344,7 @@ class _PaymentWorkspaceState extends State<PaymentWorkspace> {
       'payee_id': payee,
       'office_id': office,
       'effective_date': businessDate.toString(),
-      'amount': Money.parse(amount.text.trim()).toString(),
+      'amount': totalAmount.toString(),
       'reason': reason.text.trim(),
       'allocations': allocations,
       if (credits.isNotEmpty) 'credits': credits,
@@ -362,6 +365,17 @@ class _PaymentWorkspaceState extends State<PaymentWorkspace> {
         reviewed = null;
       });
     }
+  }
+
+  void _nextFromPeople() {
+    setState(() {
+      if (payer == null || payee == null || office == null) {
+        error = 'Choose payer, recipient and recording office.';
+        return;
+      }
+      error = null;
+      _taskStep = 1;
+    });
   }
 
   Future<void> confirm() async {
@@ -1004,14 +1018,23 @@ class _PaymentWorkspaceState extends State<PaymentWorkspace> {
                 ),
               if (_taskStep == 0) ...[
                 ...people,
+                if (error != null)
+                  BilingualOwnedText(
+                    error!,
+                    style: const TextStyle(color: TaskColors.bad),
+                  ),
                 BigActionButton(
                   label: L10n.next,
-                  onPressed: busy ? null : () => setState(() => _taskStep = 1),
+                  onPressed: busy ? null : _nextFromPeople,
                 ),
               ],
               if (_taskStep == 1) ...[
                 ...amounts,
-                if (error != null) BilingualOwnedText(error!),
+                if (error != null)
+                  BilingualOwnedText(
+                    error!,
+                    style: const TextStyle(color: TaskColors.bad),
+                  ),
                 BigActionButton(
                   label: TaskCopy.check,
                   onPressed: busy || conflict ? null : review,
@@ -1087,48 +1110,57 @@ class _PaymentWorkspaceState extends State<PaymentWorkspace> {
     }
   }
 
-  Widget claimPicker(PaymentRow row, bool source) => KarvaanChoiceField<String>(
-    key: ValueKey(
-      '${rows.indexOf(row)}-$source-${action.key}-$payer-$payee-${row.credit}-${row.claims.hashCode}-${source ? row.source : row.target}',
-    ),
-    initialValue: source ? row.source : row.target,
-    decoration: bilingualDecoration(
-      context,
-      InputDecoration(
-        label: BilingualCaption(
-          (source ? L10n.availableSource : L10n.outstandingClaim),
+  Widget claimPicker(PaymentRow row, bool source) {
+    final options = eligible(row, source);
+    if (TaskPresentation.of(context) && options.isEmpty) {
+      return TaskLabel(
+        source ? TaskCopy.noHeldFunds : TaskCopy.noMatchingBalance,
+        color: TaskColors.soft,
+      );
+    }
+    return KarvaanChoiceField<String>(
+      key: ValueKey(
+        '${rows.indexOf(row)}-$source-${action.key}-$payer-$payee-${row.credit}-${row.claims.hashCode}-${source ? row.source : row.target}',
+      ),
+      initialValue: source ? row.source : row.target,
+      decoration: bilingualDecoration(
+        context,
+        InputDecoration(
+          label: BilingualCaption(
+            (source ? L10n.availableSource : L10n.outstandingClaim),
+          ),
         ),
       ),
-    ),
-    items: eligible(row, source)
-        .map(
-          (c) => DropdownMenuItem(
-            value: c['line_id'] as String,
-            child: BilingualText(
-              moneyMessage(
-                L10n.pkrd24bdd,
-                [
-                  accountPurposeLabel(c['account_purpose'] as String),
-                  c['effective_date'],
-                  c['remaining'],
-                ],
-                {2},
+      items: options
+          .map(
+            (c) => DropdownMenuItem(
+              value: c['line_id'] as String,
+              child: BilingualText(
+                moneyMessage(
+                  L10n.pkrd24bdd,
+                  [
+                    accountPurposeLabel(c['account_purpose'] as String),
+                    c['effective_date'],
+                    c['remaining'],
+                  ],
+                  {2},
+                ),
               ),
             ),
-          ),
-        )
-        .toList(),
-    onChanged: busy || pendingRequest != null
-        ? null
-        : (v) => setState(() {
-            if (source) {
-              row.source = v;
-            } else {
-              row.target = v;
-            }
-            reviewed = null;
-          }),
-  );
+          )
+          .toList(),
+      onChanged: busy || pendingRequest != null
+          ? null
+          : (v) => setState(() {
+              if (source) {
+                row.source = v;
+              } else {
+                row.target = v;
+              }
+              reviewed = null;
+            }),
+    );
+  }
 }
 
 /// Bilingual label for each ledger account purpose, from the branch

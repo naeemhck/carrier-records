@@ -14,7 +14,8 @@ import 'master_repository.dart';
 Bilingual masterRecordSummary(MasterKind kind, MasterRecord row) {
   final parts = <Bilingual>[
     if (row.data['code'] != null) Bilingual.data(row.value('code')),
-    ...row.roles.map(ownedMessage),
+    for (final role in row.roles)
+      role == 'CUSTOMER' ? TaskCopy.customerRole : ownedMessage(role),
     if (kind == MasterKind.vehicle)
       L10n.vehicleOwnerDriverSummary.withValues([
         row.value('current_owner_name'),
@@ -41,7 +42,11 @@ Bilingual masterRecordSummary(MasterKind kind, MasterRecord row) {
   return Bilingual(
     'master.recordSummary',
     parts.map((p) => p.en).join(' · '),
-    parts.map((p) => p.ur.isEmpty ? '\u2068${p.en}\u2069' : p.ur).join(' · '),
+    parts.every((p) => p.ur.isEmpty)
+        ? ''
+        : parts
+              .map((p) => p.ur.isEmpty ? '\u2068${p.en}\u2069' : p.ur)
+              .join(' · '),
   );
 }
 
@@ -256,7 +261,7 @@ class _MasterWorkspaceState extends State<MasterWorkspace> {
                         suffixIcon: const Icon(Icons.search),
                       ),
                     ),
-                    onSubmitted: (_) {
+                    onChanged: (_) {
                       offset = 0;
                       reload();
                     },
@@ -475,6 +480,11 @@ class _MasterDialogState extends State<MasterDialog> {
       error = null;
     });
     try {
+      final email = fields['email']?.text.trim() ?? '';
+      if (email.isNotEmpty &&
+          !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)) {
+        throw const FormatException('Enter a valid email address.');
+      }
       final payload = masterPayload(
         widget.kind,
         fields.map((key, controller) => MapEntry(key, controller.text)),
@@ -501,7 +511,9 @@ class _MasterDialogState extends State<MasterDialog> {
       if (mounted) {
         setState(() {
           conflict = e.code == 'PT409' || e.code == '40001';
-          error = conflict
+          error = e.code == 'PREVIEW'
+              ? e.message
+              : conflict
               ? MasterStrings.conflict
               : MasterStrings.serverValidation[e.message] ??
                     MasterStrings.failure;

@@ -1,5 +1,7 @@
 # Project memory: Carrier Records
 
+2026-12-01 live-test follow-up: ports 64131 and 64132 served the read-only synthetic design entrypoint. Its write responses were intentionally rejected before Supabase. The isolated database suite passed 233 checks, including real write functions. The sample reads now include driver defaults, owner and held-funds claims, issued documents, import templates, and searchable registers. Sample expense reports and active register entries share the same amounts. End-to-end browser posting requires an authenticated writable test database.
+
 2026-11-30 Trip details scrolling: the title, back or close control, refresh, summary, and tabs share one scroll area. This applies to both the full page and the side panel.
 
 2026-11-30 staff redesign on `final-redesign-test`: the ready-staff entry screens use the task layout, with existing command and repository paths serving the new forms. The live sample audit covered trip entry, expenses, payments, and report-based document issuance. Expenses still require a vehicle. Issued documents use supersession to preserve numbered snapshots. The Reports questions use recorded customer fares and confirmed vehicle costs. The existing operating-profit label describes its own calculation.

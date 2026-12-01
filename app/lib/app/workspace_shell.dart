@@ -182,6 +182,9 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   }) async {
     final session = widget.session!, p = session.profile!;
     if (!destination.allowed(p['role'] == 'ADMIN')) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.clearSnackBars();
+    messenger?.removeCurrentSnackBar();
     final granted = scope(p);
     Widget guard(Widget child) => ListenableBuilder(
       listenable: session,

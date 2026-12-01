@@ -41,7 +41,22 @@ void main() {
       await openTask(tester, 'New trip');
       expect(find.text('Step 1 of 5'), findsOneWidget);
       await openTask(tester, 'Next');
-      expect(find.text('Step 2 of 5'), findsOneWidget);
+      expect(find.text('Step 1 of 5'), findsOneWidget);
+      expect(
+        find.text('Choose two different offices for the trip.'),
+        findsOneWidget,
+      );
+      final origin = find.widgetWithText(ChoiceCard, 'Karachi');
+      await tester.ensureVisible(origin);
+      await tester.tap(origin);
+      await tester.pumpAndSettle();
+      expect(tester.widget<ChoiceCard>(origin).selected, isTrue);
+      await tester.tap(find.widgetWithText(TextButton, 'Back'));
+      await tester.pumpAndSettle();
+      expect(find.text('Leave without saving this draft?'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Keep editing'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<ChoiceCard>(origin).selected, isTrue);
 
       await openSection(tester, 'trips');
       expect(find.byType(RouteCard), findsWidgets);
@@ -56,7 +71,11 @@ void main() {
       await openTask(tester, 'Take money');
       expect(find.text('Step 1 of 3'), findsOneWidget);
       await openTask(tester, 'Next');
-      expect(find.text('Step 2 of 3'), findsOneWidget);
+      expect(find.text('Step 1 of 3'), findsOneWidget);
+      expect(
+        find.text('Choose payer, recipient and recording office.'),
+        findsOneWidget,
+      );
 
       await openSection(tester, 'expenses');
       expect(find.text('Money spent this month'), findsOneWidget);

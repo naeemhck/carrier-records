@@ -9,6 +9,7 @@ import 'dart:convert';
 import '../../app/karvaan_design.dart';
 import '../../app/shell_header.dart';
 import '../../app/task_design.dart';
+import '../../core/domain/business_date.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -29,7 +30,9 @@ Widget unguardedTrip(Widget child) => child;
 String tripError(Object e) => e is FormatException
     ? e.message
     : e is PostgrestException
-    ? (e.code == '40001' || e.code == 'PT409'
+    ? (e.code == 'PREVIEW'
+          ? e.message
+          : e.code == '40001' || e.code == 'PT409'
           ? TripStrings.conflict
           : TripStrings.serverErrors[e.message] ?? TripStrings.failed)
     : TripStrings.failed;
@@ -1685,7 +1688,11 @@ class _TripEditorState extends State<TripEditor> {
   /// mid-typing. Step 2 keeps save as an explicit tap.
   void advanceKeyboard() {
     if (busy) return;
-    if (step < (TaskPresentation.of(context) ? 4 : 2)) moveStep(step + 1);
+    if (TaskPresentation.of(context)) {
+      if (step < 4) _advanceTask();
+    } else if (step < 2) {
+      moveStep(step + 1);
+    }
   }
 
   void backKeyboard() {
@@ -1725,7 +1732,7 @@ class _TripEditorState extends State<TripEditor> {
           d.vehicle = r.id;
           d.registration = r.label;
           d.driver = r.data['default_driver_id'] as String?;
-          d.driverName = null;
+          d.driverName = r.data['default_driver_name'] as String?;
         case 'driver':
           d.driver = r.id;
           d.driverName = r.label;
@@ -2279,8 +2286,87 @@ class _TripEditorState extends State<TripEditor> {
     ),
   ];
 
+  late final _originalDraft = _draftSignature();
+  bool _discardPromptOpen = false;
+
+  String _draftSignature() => jsonEncode([
+    d.origin,
+    d.destination,
+    d.route,
+    d.vehicle,
+    d.driver,
+    d.planned,
+    d.kind,
+    d.notes,
+    d.reason,
+    for (final stop in d.stops) stop.toJson(),
+    for (final item in d.consignments)
+      [
+        item.id,
+        item.customer,
+        item.broker,
+        item.count,
+        item.amount,
+        item.mode,
+        item.method,
+        item.commissionValue,
+        item.pickup,
+        item.drop,
+        item.notes,
+        for (final car in item.cars) car.toJson(),
+      ],
+  ]);
+
+  void _advanceTask() {
+    String? problem;
+    if (step == 0) {
+      if (d.origin == null ||
+          d.destination == null ||
+          d.origin == d.destination) {
+        problem = 'Choose two different offices for the trip.';
+      } else if (d.planned.trim().isNotEmpty) {
+        try {
+          BusinessDate.parse(d.planned.trim());
+        } on FormatException {
+          problem = 'Enter a valid dispatch date (YYYY-MM-DD).';
+        }
+      }
+    } else if (step == 1 && d.vehicle == null) {
+      problem = 'Choose a vehicle.';
+    }
+    setState(() => error = problem);
+    if (problem == null) moveStep(step + 1);
+  }
+
+  Future<void> _confirmDiscard(bool didPop, Object? result) async {
+    if (didPop || busy || _discardPromptOpen) return;
+    _discardPromptOpen = true;
+    try {
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const TaskLabel(TaskCopy.discardDraft),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const TaskLabel(TaskCopy.discardChanges, inline: true),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const TaskLabel(TaskCopy.keepEditing, inline: true),
+            ),
+          ],
+        ),
+      );
+      if (discard == true && mounted) Navigator.of(context).pop();
+    } finally {
+      _discardPromptOpen = false;
+    }
+  }
+
   Widget _taskEditor() => PopScope(
-    canPop: !busy,
+    canPop: !busy && _originalDraft == _draftSignature(),
+    onPopInvokedWithResult: _confirmDiscard,
     child: CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.enter): advanceKeyboard,
@@ -2412,7 +2498,7 @@ class _TripEditorState extends State<TripEditor> {
             onPressed: busy || (step == 4 && conflicted)
                 ? null
                 : step < 4
-                ? () => moveStep(step + 1)
+                ? _advanceTask
                 : save,
           ),
         ],
@@ -3053,7 +3139,10 @@ class _TripDetailState extends State<TripDetail> {
     final balances = (data['balances'] as List? ?? const []).whereType<Map>();
     final otherBalances = <(Bilingual, String)>[];
     for (final (purpose, label) in [
-      ('OWNER_PAYABLE', L10n.settlementsDue),
+      (
+        'OWNER_PAYABLE',
+        TaskPresentation.of(context) ? TaskCopy.wePay : L10n.settlementsDue,
+      ),
       ('CUSTODY_RECEIVABLE', L10n.moneyHeld),
     ]) {
       final matching = balances.where(
@@ -3066,7 +3155,7 @@ class _TripDetailState extends State<TripDetail> {
       );
       otherBalances.add((
         label,
-        displayBalance(purpose, _decimalString(amount)),
+        displayMoney(displayBalance(purpose, _decimalString(amount))),
       ));
     }
     final type = Theme.of(context).textTheme;
