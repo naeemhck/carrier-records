@@ -62,6 +62,17 @@ void main() {
       expect(find.byType(RouteCard), findsWidgets);
       await openTask(tester, 'Find a trip');
       expect(find.text('City, vehicle number, or date'), findsOneWidget);
+      final search = find
+          .descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(TextField),
+          )
+          .first;
+      await tester.enterText(search, 'Karachi');
+      await tester.tap(find.widgetWithText(TextButton, 'Clear'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(tester.widget<TextField>(search).controller!.text, isEmpty);
       await tester.tap(find.widgetWithText(FilledButton, 'Find'));
       await tester.pumpAndSettle();
 

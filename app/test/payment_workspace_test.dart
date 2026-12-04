@@ -85,6 +85,38 @@ class PaymentsFake implements FinancialCommands {
 }
 
 void main() {
+  testWidgets('Removing the last allocation leaves the form usable', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PaymentWorkspace(
+          finance: PaymentsFake(),
+          trips: PaymentTrips(),
+          masters: PaymentMasters(),
+          offices: const [
+            {'id': 'office', 'name': 'Origin'},
+          ],
+          initialTrip: tripId,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final remove = find.widgetWithText(TextButton, 'Remove allocation');
+    await tester.ensureVisible(remove);
+    await tester.tap(remove);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(remove, findsNothing);
+    expect(
+      find.widgetWithText(TextButton, 'Add trip allocation'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('revoked scope hides payment form and its open party picker', (
     tester,
   ) async {

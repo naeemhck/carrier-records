@@ -719,6 +719,7 @@ class _TripWorkspaceState extends State<TripWorkspace> {
                     ),
                   ),
                   KarvaanChoiceField<String>(
+                    key: ValueKey(office),
                     initialValue: office,
                     decoration: InputDecoration(
                       label: const BilingualCaption(L10n.officeFilter),
@@ -763,8 +764,7 @@ class _TripWorkspaceState extends State<TripWorkspace> {
           actions: [
             TextButton(
               onPressed: () {
-                clearAllFilters();
-                Navigator.pop(dialog);
+                update(clearAllFilters);
               },
               child: const TaskLabel(L10n.clear, inline: true),
             ),

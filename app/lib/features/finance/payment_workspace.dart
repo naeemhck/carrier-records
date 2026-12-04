@@ -790,6 +790,7 @@ class _PaymentWorkspaceState extends State<PaymentWorkspace> {
         ),
       for (final row in rows)
         Card(
+          key: ObjectKey(row),
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(
@@ -874,11 +875,18 @@ class _PaymentWorkspaceState extends State<PaymentWorkspace> {
                 TextButton(
                   onPressed: busy || pendingRequest != null
                       ? null
-                      : () => setState(() {
-                          rows.remove(row);
-                          row.amount.dispose();
-                          reviewed = null;
-                        }),
+                      : () {
+                          setState(() {
+                            rows.remove(row);
+                            if (!rows.any((other) => other.trip == row.trip)) {
+                              balances.remove(row.trip);
+                            }
+                            reviewed = null;
+                          });
+                          WidgetsBinding.instance.addPostFrameCallback(
+                            (_) => row.amount.dispose(),
+                          );
+                        },
                   child: const BilingualCaption(L10n.removeAllocation),
                 ),
               ],
