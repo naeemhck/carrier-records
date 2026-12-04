@@ -32,7 +32,9 @@ class HomeTasks extends StatefulWidget {
     required this.openTrips,
     required this.openTrip,
     required this.openMoney,
+    this.balanceChanges,
   });
+  final Listenable? balanceChanges;
   final String name;
   final TripRepository trips;
   final ReportCommands reports;
@@ -45,6 +47,20 @@ class HomeTasks extends StatefulWidget {
 }
 
 class _HomeTasksState extends State<HomeTasks> {
+  @override
+  void initState() {
+    super.initState();
+    widget.balanceChanges?.addListener(_refreshMoney);
+  }
+
+  @override
+  void dispose() {
+    widget.balanceChanges?.removeListener(_refreshMoney);
+    super.dispose();
+  }
+
+  void _refreshMoney() => setState(() => money = loadMoney());
+
   int selected = 0;
   late Future<List<TripPage>> lists = Future.wait([
     widget.trips.list(state: 'DRAFT'),

@@ -155,6 +155,14 @@ class WorkspaceShell extends StatefulWidget {
 }
 
 class _WorkspaceShellState extends State<WorkspaceShell> {
+  final _balanceChanges = ValueNotifier(0);
+
+  @override
+  void dispose() {
+    _balanceChanges.dispose();
+    super.dispose();
+  }
+
   String? _openedDashboardFor;
 
   bool collapsed = false;
@@ -200,6 +208,13 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     );
     final client = session.client;
     final reports = ReportRepository(client);
+    final finance = FinancialRepository(
+      client,
+      onPosted: () {
+        if (mounted) _balanceChanges.value++;
+      },
+    );
+    final expenses = ExpenseRepository(client, finance: finance);
     final offices = (p['offices'] as List)
         .map((o) => Map<String, dynamic>.from(o as Map))
         .toList();
@@ -241,7 +256,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           MaterialPageRoute(
             builder: (_) => guard(
               PaymentWorkspace(
-                finance: FinancialRepository(client),
+                finance: finance,
                 trips: trips,
                 masters: masters,
                 offices: offices,
@@ -297,8 +312,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           MaterialPageRoute(
             builder: (_) => guard(
               ExpenseEntry(
-                expenses: ExpenseRepository(client),
-                finance: FinancialRepository(client),
+                expenses: expenses,
+                finance: finance,
                 trips: trips,
                 masters: masters,
                 offices: offices,
@@ -309,8 +324,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           ),
         );
     Widget expensesPage() => ExpenseWorkspace(
-      expenses: ExpenseRepository(client),
-      finance: FinancialRepository(client),
+      expenses: expenses,
+      finance: finance,
       corrections: CorrectionRepository(client),
       reports: reports,
       administrator: p['role'] == 'ADMIN',
@@ -320,12 +335,13 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       guard: guard,
     );
     Widget tripsPage({bool moneyMode = false}) => TripWorkspace(
+      balanceChanges: _balanceChanges,
       repository: trips,
       masters: masters,
       offices: offices,
       guard: guard,
       corrections: CorrectionRepository(client),
-      finance: FinancialRepository(client),
+      finance: finance,
       moneyMode: moneyMode,
       initialTripId: initialTripId,
       initialStatus: initialStatus,
@@ -386,6 +402,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       // Money is balances-first (plan §5.5): party balances up front, the
       // money-mode trip list one tap away inside it.
       WorkspaceDestination.money => MoneyWorkspace(
+        balanceChanges: _balanceChanges,
         reports: reports,
         initialMetric: initialMoney,
         guard: guard,
@@ -394,7 +411,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             MaterialPageRoute(
               builder: (_) => guard(
                 PaymentWorkspace(
-                  finance: FinancialRepository(client),
+                  finance: finance,
                   trips: trips,
                   masters: masters,
                   offices: offices,
@@ -467,6 +484,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       ),
       WorkspaceDestination.expenses => expensesPage(),
       WorkspaceDestination.dashboard when widget.redesigned => HomeTasks(
+        balanceChanges: _balanceChanges,
         name: p['display_name']?.toString() ?? '',
         reports: reports,
         trips: trips,

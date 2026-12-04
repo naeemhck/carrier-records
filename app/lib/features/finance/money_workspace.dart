@@ -23,6 +23,7 @@ class MoneyWorkspace extends StatefulWidget {
     this.onPartyStatement,
     this.onHeldMoney,
     this.initialMetric,
+    this.balanceChanges,
     this.onPayment,
     this.onTransactions,
     this.guard = _unguarded,
@@ -31,6 +32,7 @@ class MoneyWorkspace extends StatefulWidget {
   final ReportCommands reports;
   final VoidCallback onViewTrips;
   final String? initialMetric;
+  final Listenable? balanceChanges;
   final void Function(bool receive, {String? party, String? name})? onPayment;
   final VoidCallback? onTransactions;
   final Widget Function(Widget) guard;
@@ -80,6 +82,13 @@ class _MoneyWorkspaceState extends State<MoneyWorkspace> {
   void initState() {
     super.initState();
     _load();
+    widget.balanceChanges?.addListener(reload);
+  }
+
+  @override
+  void dispose() {
+    widget.balanceChanges?.removeListener(reload);
+    super.dispose();
   }
 
   void _load() {

@@ -125,6 +125,7 @@ class TripWorkspace extends StatefulWidget {
     required this.offices,
     this.guard = unguardedTrip,
     this.finance,
+    this.balanceChanges,
     this.corrections,
     this.moneyMode = false,
     this.onExpenses,
@@ -151,6 +152,7 @@ class TripWorkspace extends StatefulWidget {
   final List<Map<String, dynamic>> offices;
   final Widget Function(Widget) guard;
   final FinancialCommands? finance;
+  final Listenable? balanceChanges;
   final CorrectionCommands? corrections;
   @override
   State<TripWorkspace> createState() => _TripWorkspaceState();
@@ -309,6 +311,7 @@ class _TripWorkspaceState extends State<TripWorkspace> {
     saved: saved,
     initialTab: initialTab,
     finance: widget.finance,
+    balanceChanges: widget.balanceChanges,
     canReturn: (o) => widget.offices.any((a) => a['id'] == o),
     onEdit: edit,
     onExpenses: widget.onExpenses,
@@ -2989,6 +2992,7 @@ class TripDetail extends StatefulWidget {
     this.saved = false,
     this.initialTab = 0,
     this.finance,
+    this.balanceChanges,
     this.guard = unguardedTrip,
     this.onPayments,
     this.onCorrections,
@@ -3013,6 +3017,7 @@ class TripDetail extends StatefulWidget {
   final bool saved;
   final int initialTab;
   final FinancialCommands? finance;
+  final Listenable? balanceChanges;
   final bool Function(String) canReturn;
   final Future<void> Function(TripDraft) onEdit;
 
@@ -3054,10 +3059,19 @@ class _TripDetailState extends State<TripDetail> {
   @override
   void initState() {
     super.initState();
+    widget.balanceChanges?.addListener(_refreshFinancials);
     tab = widget.initialTab;
     data = widget.repository.detail(widget.id);
     _financials = _loadFinancials();
   }
+
+  @override
+  void dispose() {
+    widget.balanceChanges?.removeListener(_refreshFinancials);
+    super.dispose();
+  }
+
+  void _refreshFinancials() => setState(() => _financials = _loadFinancials());
 
   void reload() {
     setState(() {
@@ -3791,6 +3805,7 @@ class _TripDetailState extends State<TripDetail> {
           onTripExpense: widget.onTripExpense,
           onInvoice: widget.onInvoice,
           finance: widget.finance,
+          balanceChanges: widget.balanceChanges,
           guard: widget.guard,
         ),
       ),
