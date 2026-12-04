@@ -1120,17 +1120,37 @@ class _PaymentWorkspaceState extends State<PaymentWorkspace> {
 
   Widget claimPicker(PaymentRow row, bool source) {
     final options = eligible(row, source);
-    if (TaskPresentation.of(context) && options.isEmpty) {
+    final taskView = TaskPresentation.of(context);
+    if (taskView && options.isEmpty) {
       return TaskLabel(
         source ? TaskCopy.noHeldFunds : TaskCopy.noMatchingBalance,
         color: TaskColors.soft,
       );
     }
-    return KarvaanChoiceField<String>(
+    final selected = source ? row.source : row.target;
+    final locked = busy || pendingRequest != null;
+    void select(String? id) => setState(() {
+      if (source) {
+        row.source = id;
+      } else {
+        row.target = id;
+      }
+      reviewed = null;
+    });
+    Bilingual label(Map<String, dynamic> claim) => moneyMessage(
+      L10n.pkrd24bdd,
+      [
+        accountPurposeLabel(claim['account_purpose'] as String),
+        claim['effective_date'],
+        claim['remaining'],
+      ],
+      {2},
+    );
+    final dropdown = KarvaanChoiceField<String>(
       key: ValueKey(
         '${rows.indexOf(row)}-$source-${action.key}-$payer-$payee-${row.credit}-${row.claims.hashCode}-${source ? row.source : row.target}',
       ),
-      initialValue: source ? row.source : row.target,
+      initialValue: selected,
       decoration: bilingualDecoration(
         context,
         InputDecoration(
@@ -1143,30 +1163,25 @@ class _PaymentWorkspaceState extends State<PaymentWorkspace> {
           .map(
             (c) => DropdownMenuItem(
               value: c['line_id'] as String,
-              child: BilingualText(
-                moneyMessage(
-                  L10n.pkrd24bdd,
-                  [
-                    accountPurposeLabel(c['account_purpose'] as String),
-                    c['effective_date'],
-                    c['remaining'],
-                  ],
-                  {2},
-                ),
-              ),
+              child: BilingualText(label(c)),
             ),
           )
           .toList(),
-      onChanged: busy || pendingRequest != null
-          ? null
-          : (v) => setState(() {
-              if (source) {
-                row.source = v;
-              } else {
-                row.target = v;
-              }
-              reviewed = null;
-            }),
+      onChanged: locked ? null : select,
+    );
+    if (!taskView || source || action != PaymentAction.receipt) return dropdown;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
+      children: [
+        dropdown,
+        for (final claim in options)
+          ChoiceCard(
+            label: label(claim),
+            selected: selected == claim['line_id'],
+            onTap: locked ? null : () => select(claim['line_id'] as String),
+          ),
+      ],
     );
   }
 }
