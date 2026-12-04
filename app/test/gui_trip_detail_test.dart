@@ -11,12 +11,16 @@ import 'trip_workspace_test.dart' show FakeTrips;
 import 'trip_lifecycle_test.dart' show journey;
 
 class DetailFixture extends FakeTrips {
+  DetailFixture({this.state = 'DISPATCHED'});
+  final String state;
   int details = 0, histories = 0;
   @override
   Future<Map<String, dynamic>> detail(String id) async {
     details++;
     return {
       ...journey(),
+      'state': state,
+      'origin_office_id': 'khi',
       'trip_number': 'QA-GUI-000001',
       'registration': 'SYNTHETIC-123',
       'origin_name': 'Karachi',
@@ -63,6 +67,40 @@ class DetailFixture extends FakeTrips {
 }
 
 void main() {
+  for (final allowed in [true, false]) {
+    testWidgets('Arrived linked return respects destination access: $allowed', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1400, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      String? returnOrigin;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TripDetail(
+            repository: DetailFixture(state: 'ARRIVED'),
+            id: 'trip',
+            canReturn: (office) => allowed && office == 'isb',
+            onEdit: (draft) async => returnOrigin = draft.origin,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final action = find.text(L10n.createLinkedReturn.en);
+      if (allowed) {
+        await tester.ensureVisible(action);
+        await tester.tap(action);
+        expect(returnOrigin, 'isb');
+      } else {
+        expect(action, findsNothing);
+        expect(
+          find.text('Ask the destination office to create the linked return.'),
+          findsOneWidget,
+        );
+      }
+    });
+  }
+
   for (final width in [320.0, 1280.0]) {
     for (final scale in [1.0, 2.0]) {
       testWidgets('detail keeps money separate and lazy tabs $width/$scale', (

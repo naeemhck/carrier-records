@@ -3509,6 +3509,9 @@ class _TripDetailState extends State<TripDetail> {
                       ),
                   ],
                 ),
+                if (r['state'] != 'CANCELLED' &&
+                    !widget.canReturn(r['destination_office_id'] as String))
+                  const BilingualText(TaskCopy.returnOfficeAccess),
                 if (r['return_of_trip_id'] != null)
                   TextButton(
                     onPressed: () =>

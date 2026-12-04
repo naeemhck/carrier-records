@@ -611,6 +611,11 @@ class LanguageTasks extends StatelessWidget {
 }
 
 abstract final class TaskCopy {
+  static const returnOfficeAccess = Bilingual(
+    'tasks.returnOfficeAccess',
+    'Ask the destination office to create the linked return.',
+    'منسلک واپسی کا سفر بنانے کے لیے منزل کے دفتر سے کہیں۔',
+  );
   static const createDocument = Bilingual(
     'tasks.createDocument',
     'Create document',

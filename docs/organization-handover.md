@@ -20,6 +20,8 @@ Open Excel imports / درآمد and download the current template from the appli
 - **Add expense / خرچ شامل کریں:** Pick the category and vehicle. Enter the amount, who paid and who bears the cost. Add a receipt if available.
 - **Documents / دستاویزات:** Find the trip invoice or report. Pick the language, verify the amount and recipient, then issue or export as needed.
 
+**Create linked return / منسلک واپسی کا سفر بنائیں** appears in Trip details for a non-cancelled trip when you can record trips at its destination office. The return starts at that office and uses the same vehicle. An Arrived trip is eligible. Staff assigned only to Karachi can open the outbound Karachi-to-Islamabad trip, then ask the Islamabad office to create its linked return. Cancelled trips cannot be linked as the outbound trip.
+
 ## Pilot and release evidence
 
 Use a named synthetic QA account and TEST records. Record the deployed commit, role, office, each record ID, and the expected and observed results. Exercise a draft through its trip lifecycle, both payment directions, trip expenses, reports and invoice language modes, documents, imports and backups. Reopen each saved record after a fresh sign-in. Reconcile outstanding amounts, cash held, amounts due and expenses across Home, Money, Expenses and Reports using the same office and dates. Include any records excluded because they are historical. Rehearse restore into a separate test database following [Backup setup](backups-setup.md) and capture the backup identity, restore checks and elapsed time. Ask a staff member to repeat the main tasks unaided using [the Windows pilot checklist](windows-pilot-checklist.md).
