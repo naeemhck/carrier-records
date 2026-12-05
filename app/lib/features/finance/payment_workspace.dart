@@ -285,6 +285,9 @@ class _PaymentWorkspaceState extends State<PaymentWorkspace> {
         }
         item.addAll({'trip_id': row.trip, 'consignment_id': row.consignment});
       } else if (action.target != null) {
+        if (_missingHeldFundsPair(row)) {
+          throw FormatException(L10n.noPayableHeldFundsPair.en);
+        }
         final target = row.find(row.target);
         if (target == null || !eligible(row, false).contains(target)) {
           throw const FormatException('Select an eligible target claim.');
@@ -844,9 +847,15 @@ class _PaymentWorkspaceState extends State<PaymentWorkspace> {
                             reviewed = null;
                           }),
                   ),
-                if (action.target != null && !row.credit)
+                if (taskView && _missingHeldFundsPair(row))
+                  const TaskLabel(L10n.noPayableHeldFundsPair),
+                if (action.target != null &&
+                    !row.credit &&
+                    !(taskView && _missingHeldFundsPair(row)))
                   claimPicker(row, false),
-                if (action.source != null) claimPicker(row, true),
+                if (action.source != null &&
+                    !(taskView && _missingHeldFundsPair(row)))
+                  claimPicker(row, true),
                 TextField(
                   controller: row.amount,
                   enabled: !busy && pendingRequest == null,
@@ -1117,6 +1126,11 @@ class _PaymentWorkspaceState extends State<PaymentWorkspace> {
       return 'Check amount';
     }
   }
+
+  bool _missingHeldFundsPair(PaymentRow row) =>
+      action.source == 'CUSTODY_RECEIVABLE' &&
+      action.target != null &&
+      (eligible(row, false).isEmpty || eligible(row, true).isEmpty);
 
   Widget claimPicker(PaymentRow row, bool source) {
     final options = eligible(row, source);

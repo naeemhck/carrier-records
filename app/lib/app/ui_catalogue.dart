@@ -427,6 +427,11 @@ abstract final class L10n {
   );
   static const creditMustBelongToThisCustomerAndTripAccessibility =
       "Credit must belong to this customer and trip.. زائد رقم اسی گاہک اور ٹرپ کی ہونی چاہیے۔";
+  static const noPayableHeldFundsPair = Bilingual(
+    'ui.noPayableHeldFundsPair',
+    'This trip has no matching amount to pay with money held by this payer.',
+    'اس ٹرپ پر اس ادا کرنے والے کے پاس موجود رقم سے ادا کرنے کے لیے کوئی متعلقہ بقایا نہیں۔',
+  );
   static const selectAnEligibleTargetClaim = Bilingual(
     "ui.selectAnEligibleTargetClaim",
     "Select an eligible target claim.",
@@ -6889,5 +6894,6 @@ abstract final class L10n {
     noExpensesInYourCurrentScope,
     enterYourUsernameAndPassword,
     noLinkedTrip,
+    noPayableHeldFundsPair,
   ];
 }

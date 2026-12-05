@@ -7,6 +7,7 @@ import 'package:carrier_records/app/task_design.dart';
 import 'package:carrier_records/app/karvaan_choice_field.dart';
 import 'package:carrier_records/core/domain/record_context.dart';
 import 'package:carrier_records/features/finance/financial_repository.dart';
+import 'package:carrier_records/features/finance/payment_model.dart';
 import 'package:carrier_records/features/finance/payment_workspace.dart';
 import 'package:carrier_records/features/masters/master_repository.dart';
 import 'package:flutter/material.dart';
@@ -102,6 +103,41 @@ class MultipleClaimsPayments extends PaymentsFake {
 }
 
 void main() {
+  testWidgets('Give money explains why the selected trip cannot be paid', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      TaskPresentation(
+        child: MaterialApp(
+          home: PaymentWorkspace(
+            finance: PaymentsFake(),
+            trips: PaymentTrips(),
+            masters: PaymentMasters(),
+            offices: const [
+              {'id': 'office', 'name': 'Origin'},
+            ],
+            initialTrip: tripId,
+            initialAction: PaymentAction.owner,
+            initialPayer: 'broker',
+            initialPayee: 'owner',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(BigActionButton, 'Next'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'This trip has no matching amount to pay with money held by this payer.',
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('Tapping a receipt claim card selects the dropdown claim', (
     tester,
   ) async {
