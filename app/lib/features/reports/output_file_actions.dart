@@ -122,6 +122,8 @@ class _OutputFileActionsState extends State<OutputFileActions> {
           () => status = done
               ? operation == 'print'
                     ? L10n.printJobSubmittedCheckPrinterStatus
+                    : payload['issued'] != true
+                    ? _previewExported
                     : defaultTargetPlatform == TargetPlatform.android
                     ? L10n.shareCompleted
                     : L10n.fileSaved
@@ -165,3 +167,9 @@ class _OutputFileActionsState extends State<OutputFileActions> {
     ],
   );
 }
+
+const _previewExported = Bilingual(
+  'output.previewExported',
+  'Preview exported. Issuing a document is a separate action.',
+  'پیش منظر برآمد ہو گیا۔ دستاویز جاری کرنا ایک الگ کارروائی ہے۔',
+);

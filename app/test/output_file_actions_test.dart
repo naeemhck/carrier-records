@@ -37,13 +37,15 @@ class Commands implements ExportCommands, DocumentCommands {
 }
 
 class Destination implements OutputDestination {
+  Destination({this.expectedFormat = 'xlsx'});
+  final String expectedFormat;
   int calls = 0;
   final completion = Completer<bool>();
   @override
   Future<bool> save(Uint8List bytes, String format, String name) {
     calls++;
     expect(bytes, isNotEmpty);
-    expect(format, 'xlsx');
+    expect(format, expectedFormat);
     return completion.future;
   }
 
@@ -76,6 +78,32 @@ class SamplePdfService extends OutputExportService {
 }
 
 void main() {
+  testWidgets('Saving a preview PDF identifies export as separate from issue', (
+    tester,
+  ) async {
+    final commands = Commands();
+    final destination = Destination(expectedFormat: 'pdf');
+    destination.completion.complete(true);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: OutputFileActions(
+            service: SamplePdfService(commands),
+            destination: destination,
+            load: () async => exportFixture(),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Save / share PDF'));
+    await tester.pumpAndSettle();
+    expect(destination.calls, 1);
+    expect(
+      find.text('Preview exported. Issuing a document is a separate action.'),
+      findsOneWidget,
+    );
+  });
+
   test(
     'Issued exports re-read authority and reject changed snapshots or digests',
     () async {
@@ -198,11 +226,7 @@ void main() {
       destination.completion.complete(confirmed);
       await tester.pumpAndSettle();
       expect(
-        find.text(
-          defaultTargetPlatform == TargetPlatform.android
-              ? 'Share completed.'
-              : 'File saved.',
-        ),
+        find.text('Preview exported. Issuing a document is a separate action.'),
         confirmed ? findsOneWidget : findsNothing,
       );
       if (!confirmed) {

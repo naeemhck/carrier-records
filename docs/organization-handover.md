@@ -22,6 +22,8 @@ Open Excel imports / درآمد and download the current template from the appli
 - **Add expense / خرچ شامل کریں:** Pick the category and vehicle. Enter the amount, who paid and who bears the cost. Add a receipt if available.
 - **Documents / دستاویزات:** Find the trip invoice or report. Pick the language, verify the amount and recipient, then issue or export as needed.
 
+**Save / share PDF** and **Save / share Excel** export the current preview without issuing it. Choose **Issue document** and confirm to create a numbered record in **Issued documents**.
+
 **Create linked return / منسلک واپسی کا سفر بنائیں** appears in Trip details for a non-cancelled trip when you can record trips at its destination office. The return starts at that office and uses the same vehicle. An Arrived trip is eligible. Staff assigned only to Karachi can open the outbound Karachi-to-Islamabad trip, then ask the Islamabad office to create its linked return. Cancelled trips cannot be linked as the outbound trip.
 
 ## Pilot and release evidence
