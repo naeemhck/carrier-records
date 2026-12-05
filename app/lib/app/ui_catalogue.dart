@@ -427,6 +427,11 @@ abstract final class L10n {
   );
   static const creditMustBelongToThisCustomerAndTripAccessibility =
       "Credit must belong to this customer and trip.. زائد رقم اسی گاہک اور ٹرپ کی ہونی چاہیے۔";
+  static const noPayableHeldFundsPair = Bilingual(
+    'ui.noPayableHeldFundsPair',
+    'This trip has no matching amount to pay with money held by this payer.',
+    'اس ٹرپ پر اس ادا کرنے والے کے پاس موجود رقم سے ادا کرنے کے لیے کوئی متعلقہ بقایا نہیں۔',
+  );
   static const selectAnEligibleTargetClaim = Bilingual(
     "ui.selectAnEligibleTargetClaim",
     "Select an eligible target claim.",
@@ -4191,6 +4196,13 @@ abstract final class L10n {
   );
   static const printJobSubmittedCheckPrinterStatusAccessibility =
       "Print job submitted. Check printer status.. پرنٹ کی درخواست بھیج دی گئی۔ پرنٹر کی حالت دیکھیں۔";
+  static const printUnconfirmedDownloadPdf = Bilingual(
+    "ui.printUnconfirmedDownloadPdf",
+    "Print wasn’t confirmed. Download the PDF to print it.",
+    "پرنٹ کی تصدیق نہیں ہوئی۔ پرنٹ کرنے کے لیے PDF ڈاؤن لوڈ کریں۔",
+  );
+  static const printUnconfirmedDownloadPdfAccessibility =
+      "Print wasn’t confirmed. Download the PDF to print it.. پرنٹ کی تصدیق نہیں ہوئی۔ پرنٹ کرنے کے لیے PDF ڈاؤن لوڈ کریں۔";
   static const shareCompleted = Bilingual(
     "ui.shareCompleted",
     "Share completed.",
@@ -6576,6 +6588,7 @@ abstract final class L10n {
     aCorrectionReasonIsRequired,
     documentWasNotConfirmedRetryTheSameRequestOr,
     printJobSubmittedCheckPrinterStatus,
+    printUnconfirmedDownloadPdf,
     shareCompleted,
     fileSaved,
     saveSharePrintCancelledOrNotConfirmed,
@@ -6881,5 +6894,6 @@ abstract final class L10n {
     noExpensesInYourCurrentScope,
     enterYourUsernameAndPassword,
     noLinkedTrip,
+    noPayableHeldFundsPair,
   ];
 }

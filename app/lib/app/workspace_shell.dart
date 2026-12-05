@@ -10,6 +10,7 @@ import '../features/backup/backup_workspace.dart';
 import '../features/expenses/expense_repository.dart';
 import '../features/expenses/expense_workspace.dart';
 import '../features/finance/correction_repository.dart';
+import '../features/finance/correction_workspace.dart';
 import '../features/finance/financial_repository.dart';
 import '../features/finance/money_workspace.dart';
 import '../features/imports/import_workspace.dart';
@@ -23,11 +24,14 @@ import '../features/reports/output_repository.dart';
 import '../features/reports/output_workspace.dart';
 import '../features/reports/report_repository.dart';
 import '../features/reports/report_workspace.dart';
+import '../features/reports/report_tasks.dart';
+import '../features/trips/trip_draft.dart';
 import '../features/trips/trip_repository.dart';
 import '../features/trips/trip_workspace.dart';
 import 'bilingual.dart';
 import 'karvaan_design.dart';
 import 'shell_header.dart';
+import 'task_design.dart';
 
 /// Account/root navigation must not circumvent any pending child PopScope.
 class WorkspaceRouteObserver extends NavigatorObserver {
@@ -132,6 +136,7 @@ class WorkspaceShell extends StatefulWidget {
     this.canReturnHome,
     this.headerRegistry,
     this.startOnDashboard = false,
+    this.redesigned = false,
   });
   final StaffSession? session;
   final GlobalKey<NavigatorState> navigatorKey;
@@ -143,12 +148,21 @@ class WorkspaceShell extends StatefulWidget {
   /// (unit hosts); the most recent registration then wins.
   final ShellHeaderRegistry? headerRegistry;
   final bool startOnDashboard;
+  final bool redesigned;
 
   @override
   State<WorkspaceShell> createState() => _WorkspaceShellState();
 }
 
 class _WorkspaceShellState extends State<WorkspaceShell> {
+  final _balanceChanges = ValueNotifier(0);
+
+  @override
+  void dispose() {
+    _balanceChanges.dispose();
+    super.dispose();
+  }
+
   String? _openedDashboardFor;
 
   bool collapsed = false;
@@ -162,13 +176,23 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     return '${p?['id']}:${p?['role']}:$offices';
   }
 
+  void showLanguages() {
+    widget.navigatorKey.currentState!.push<void>(
+      MaterialPageRoute(builder: (_) => const LanguageTasks()),
+    );
+  }
+
   Future<void> open(
     WorkspaceDestination destination, {
     String? initialTripId,
     String? initialStatus,
+    String? initialMoney,
   }) async {
     final session = widget.session!, p = session.profile!;
     if (!destination.allowed(p['role'] == 'ADMIN')) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.clearSnackBars();
+    messenger?.removeCurrentSnackBar();
     final granted = scope(p);
     Widget guard(Widget child) => ListenableBuilder(
       listenable: session,
@@ -184,6 +208,13 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     );
     final client = session.client;
     final reports = ReportRepository(client);
+    final finance = FinancialRepository(
+      client,
+      onPosted: () {
+        if (mounted) _balanceChanges.value++;
+      },
+    );
+    final expenses = ExpenseRepository(client, finance: finance);
     final offices = (p['offices'] as List)
         .map((o) => Map<String, dynamic>.from(o as Map))
         .toList();
@@ -196,6 +227,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       Map<String, dynamic>? initialCommand,
       String? supersedesId,
       bool previewOnOpen = false,
+      bool documentFirst = false,
     }) => OutputWorkspace(
       commands: OutputRepository(client),
       masters: masters,
@@ -208,6 +240,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       initialCommand: initialCommand,
       supersedesId: supersedesId,
       previewOnOpen: previewOnOpen,
+      documentFirst: documentFirst,
+      onCompanySetup: () => open(WorkspaceDestination.masters),
       openPartyPayment: (number, party, name, role) async {
         final navigator = widget.navigatorKey.currentState!;
         final page = await trips.list(search: number);
@@ -225,7 +259,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           MaterialPageRoute(
             builder: (_) => guard(
               PaymentWorkspace(
-                finance: FinancialRepository(client),
+                finance: finance,
                 trips: trips,
                 masters: masters,
                 offices: offices,
@@ -246,18 +280,20 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         );
       },
     );
-    void configure({
+    Future<void> configure({
       Map<String, dynamic>? command,
       String? supersedesId,
       bool previewOnOpen = false,
-    }) {
-      widget.navigatorKey.currentState!.push<void>(
+      bool documentFirst = false,
+    }) async {
+      await widget.navigatorKey.currentState!.push<void>(
         MaterialPageRoute(
           builder: (_) => guard(
             outputPage(
               initialCommand: command,
               supersedesId: supersedesId,
               previewOnOpen: previewOnOpen,
+              documentFirst: documentFirst,
             ),
           ),
         ),
@@ -276,13 +312,13 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         'filters': {'from': date, 'to': date},
       },
     );
-    Future<void> recordTripExpense(Map<String, dynamic> trip) =>
+    Future<void> recordTripExpense(Map<String, dynamic>? trip) =>
         widget.navigatorKey.currentState!.push<void>(
           MaterialPageRoute(
             builder: (_) => guard(
               ExpenseEntry(
-                expenses: ExpenseRepository(client),
-                finance: FinancialRepository(client),
+                expenses: expenses,
+                finance: finance,
                 trips: trips,
                 masters: masters,
                 offices: offices,
@@ -293,9 +329,10 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           ),
         );
     Widget expensesPage() => ExpenseWorkspace(
-      expenses: ExpenseRepository(client),
-      finance: FinancialRepository(client),
+      expenses: expenses,
+      finance: finance,
       corrections: CorrectionRepository(client),
+      reports: reports,
       administrator: p['role'] == 'ADMIN',
       trips: trips,
       masters: masters,
@@ -303,12 +340,13 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       guard: guard,
     );
     Widget tripsPage({bool moneyMode = false}) => TripWorkspace(
+      balanceChanges: _balanceChanges,
       repository: trips,
       masters: masters,
       offices: offices,
       guard: guard,
       corrections: CorrectionRepository(client),
-      finance: FinancialRepository(client),
+      finance: finance,
       moneyMode: moneyMode,
       initialTripId: initialTripId,
       initialStatus: initialStatus,
@@ -329,12 +367,86 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         MaterialPageRoute(builder: (_) => guard(expensesPage())),
       ),
     );
+    Future<void> addTrip() async {
+      final navigator = widget.navigatorKey.currentState!;
+      final saved = await navigator.push<Map<String, dynamic>>(
+        MaterialPageRoute(
+          builder: (_) => guard(
+            TripEditor(
+              repository: trips,
+              masters: masters,
+              offices: offices,
+              draft: TripDraft(),
+            ),
+          ),
+        ),
+      );
+      if (mounted && saved != null && scope(session.profile) == granted) {
+        await open(
+          WorkspaceDestination.trips,
+          initialTripId: saved['id'] as String,
+        );
+      }
+    }
+
+    final advancedReports = ReportWorkspace(
+      reports: reports,
+      trips: trips,
+      masters: masters,
+      offices: offices,
+      dashboard: destination == WorkspaceDestination.dashboard,
+      onViewTrips: (id) => open(WorkspaceDestination.trips, initialTripId: id),
+      guard: guard,
+      buildOutput: (command) => outputPage(initialCommand: command),
+      onTripRegister: (state) =>
+          open(WorkspaceDestination.trips, initialStatus: state),
+      showOfficeWorklist: true,
+    );
     final page = switch (destination) {
       WorkspaceDestination.trips => tripsPage(),
       // Money is balances-first (plan §5.5): party balances up front, the
       // money-mode trip list one tap away inside it.
       WorkspaceDestination.money => MoneyWorkspace(
+        balanceChanges: _balanceChanges,
         reports: reports,
+        initialMetric: initialMoney,
+        guard: guard,
+        onPayment: (receive, {party, name}) {
+          widget.navigatorKey.currentState!.push<void>(
+            MaterialPageRoute(
+              builder: (_) => guard(
+                PaymentWorkspace(
+                  finance: finance,
+                  trips: trips,
+                  masters: masters,
+                  offices: offices,
+                  guard: guard,
+                  initialTrip: null,
+                  initialAction: receive
+                      ? PaymentAction.receipt
+                      : PaymentAction.owner,
+                  initialPayer: receive ? party : null,
+                  initialPayerName: receive ? name : null,
+                  initialPayee: receive ? null : party,
+                  initialPayeeName: receive ? null : name,
+                  onReceipt: createReceipt,
+                ),
+              ),
+            ),
+          );
+        },
+        onTransactions: () => widget.navigatorKey.currentState!.push<void>(
+          MaterialPageRoute(
+            builder: (_) => guard(
+              CorrectionWorkspace(
+                commands: CorrectionRepository(client),
+                trips: trips,
+                guard: guard,
+                title: TaskCopy.recentTransactions,
+              ),
+            ),
+          ),
+        ),
         onHeldMoney: (party, name, filters) {
           widget.navigatorKey.currentState!.push<void>(
             MaterialPageRoute(
@@ -376,25 +488,36 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         ),
       ),
       WorkspaceDestination.expenses => expensesPage(),
-      WorkspaceDestination.dashboard ||
-      WorkspaceDestination.reports => ReportWorkspace(
+      WorkspaceDestination.dashboard when widget.redesigned => HomeTasks(
+        balanceChanges: _balanceChanges,
+        name: p['display_name']?.toString() ?? '',
         reports: reports,
         trips: trips,
-        masters: masters,
-        offices: offices,
-        dashboard: destination == WorkspaceDestination.dashboard,
-        onViewTrips: (id) =>
-            open(WorkspaceDestination.trips, initialTripId: id),
-        guard: guard,
-        buildOutput: (command) => outputPage(initialCommand: command),
-        onTripRegister: (state) =>
+        newTrip: addTrip,
+        addExpense: () => recordTripExpense(null),
+        openTrips: (state) =>
             open(WorkspaceDestination.trips, initialStatus: state),
-        showOfficeWorklist: true,
+        openTrip: (id) => open(WorkspaceDestination.trips, initialTripId: id),
+        openMoney: (metric) =>
+            open(WorkspaceDestination.money, initialMoney: metric),
       ),
+      WorkspaceDestination.reports when widget.redesigned => ReportsTasks(
+        reports: reports,
+        guard: guard,
+        configure: (command) => configure(
+          command: command.isEmpty ? null : command,
+          previewOnOpen: command.isNotEmpty,
+        ),
+        advanced: () => widget.navigatorKey.currentState!.push<void>(
+          MaterialPageRoute(builder: (_) => guard(advancedReports)),
+        ),
+      ),
+      WorkspaceDestination.dashboard ||
+      WorkspaceDestination.reports => advancedReports,
       WorkspaceDestination.documents => DocumentWorkspace(
         commands: documents,
         guard: guard,
-        onConfigure: () => configure(),
+        onConfigure: () => configure(documentFirst: true),
         onSupersede: (command, id) =>
             configure(command: command, supersedesId: id),
         fileActions: (doc) => OutputFileActions(
@@ -402,7 +525,11 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           load: () => exporter.issued(doc['id'] as String),
         ),
       ),
-      WorkspaceDestination.masters => MasterWorkspace(repository: masters),
+      WorkspaceDestination.masters => MasterWorkspace(
+        repository: masters,
+        onLanguage: showLanguages,
+        guard: guard,
+      ),
       WorkspaceDestination.imports => ImportWorkspace(
         client: client,
         offices: offices,
@@ -457,6 +584,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           });
         }
         final admin = p['role'] == 'ADMIN';
+        final tasks = widget.redesigned;
         final destinations = WorkspaceDestination.values
             .where((d) => d.allowed(admin))
             .toList();
@@ -468,6 +596,9 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           final mode = LanguageModeStore.instance.mode.value;
           Widget item(WorkspaceDestination destination) {
             final active = selected == destination;
+            final label = tasks && destination == WorkspaceDestination.dashboard
+                ? TaskCopy.home
+                : destination.railLabel;
             void go() {
               dismiss?.call();
               open(destination);
@@ -477,7 +608,9 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
               child: Material(
                 color: active
-                    ? KarvaanDesign.navigationSelected
+                    ? (tasks
+                          ? TaskColors.primary
+                          : KarvaanDesign.navigationSelected)
                     : Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
                 child: compact
@@ -521,19 +654,25 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                                 ),
                                 const SizedBox(width: 10),
                                 Expanded(
-                                  child: _RailPair(
-                                    destination.railLabel,
-                                    style: TextStyle(
-                                      fontSize: 13.5,
-                                      height: 18 / 13.5,
-                                      fontWeight: active
-                                          ? FontWeight.w600
-                                          : FontWeight.w500,
-                                      color: active
-                                          ? Colors.white
-                                          : KarvaanDesign.navigationText,
-                                    ),
-                                  ),
+                                  child: tasks
+                                      ? TaskLabel(
+                                          label,
+                                          color: Colors.white,
+                                          inline: true,
+                                        )
+                                      : _RailPair(
+                                          label,
+                                          style: TextStyle(
+                                            fontSize: 13.5,
+                                            height: 18 / 13.5,
+                                            fontWeight: active
+                                                ? FontWeight.w600
+                                                : FontWeight.w500,
+                                            color: active
+                                                ? Colors.white
+                                                : KarvaanDesign.navigationText,
+                                          ),
+                                        ),
                                 ),
                               ],
                             ),
@@ -546,9 +685,9 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
 
           return Container(
             width: compact ? 64 : 232,
-            decoration: const BoxDecoration(
-              color: KarvaanDesign.navigationInk,
-              border: Border(
+            decoration: BoxDecoration(
+              color: tasks ? TaskColors.ink : KarvaanDesign.navigationInk,
+              border: const Border(
                 right: BorderSide(color: KarvaanDesign.navigationRule),
               ),
             ),
@@ -562,20 +701,30 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                         : MainAxisAlignment.start,
                     children: [
                       if (compact) const SizedBox(width: 16),
-                      const DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: KarvaanDesign.navigationSelected,
-                          borderRadius: BorderRadius.all(Radius.circular(7)),
-                        ),
-                        child: Padding(
+                      if (tasks)
+                        const Padding(
                           padding: EdgeInsets.all(6),
                           child: Icon(
                             Icons.route,
-                            size: 16,
-                            color: Colors.white,
+                            size: 24,
+                            color: TaskColors.accent,
+                          ),
+                        )
+                      else
+                        const DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: KarvaanDesign.navigationSelected,
+                            borderRadius: BorderRadius.all(Radius.circular(7)),
+                          ),
+                          child: Padding(
+                            padding: EdgeInsets.all(6),
+                            child: Icon(
+                              Icons.route,
+                              size: 16,
+                              color: Colors.white,
+                            ),
                           ),
                         ),
-                      ),
                       if (!compact) ...[
                         const SizedBox(width: 10),
                         const Expanded(
@@ -599,7 +748,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                     padding: const EdgeInsets.only(bottom: 8),
                     children: [
                       for (var i = 0; i < destinations.length; i++) ...[
-                        if (!compact &&
+                        if (!tasks &&
+                            !compact &&
                             (i == 0 ||
                                 destinations[i].group !=
                                     destinations[i - 1].group))
@@ -636,9 +786,9 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                     ],
                   ),
                 ),
-                if (dismiss == null)
+                if (!tasks && dismiss == null)
                   const Divider(height: 1, color: KarvaanDesign.navigationRule),
-                if (dismiss == null)
+                if (!tasks && dismiss == null)
                   Align(
                     alignment: compact
                         ? Alignment.center
@@ -671,7 +821,13 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           tooltip: L10n.accountNavigation.inMode(
             LanguageModeStore.instance.mode.value,
           ),
-          icon: const Icon(Icons.account_circle_outlined),
+          icon: tasks ? null : const Icon(Icons.account_circle_outlined),
+          child: tasks
+              ? const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  child: TaskLabel(TaskCopy.account, size: 14),
+                )
+              : null,
           onSelected: (value) async {
             if (widget.canReturnHome?.call() == false) return;
             if (value == 'account') {
@@ -690,12 +846,12 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             PopupMenuItem(value: 'logout', child: BilingualText(L10n.signOut)),
           ],
         );
-        return ShellHeaderScope(
+        final shell = ShellHeaderScope(
           registry: _headers,
           child: LayoutBuilder(
             builder: (context, constraints) {
               final width = constraints.maxWidth;
-              final narrow = width < 760;
+              final narrow = width < (tasks ? 1024 : 760);
               // Tablet band (GUI handoff group 8): between 760 and 1024
               // the rail is always the compact icon rail — the full 208px
               // rail left too little room for content at 768–1023px. The
@@ -767,7 +923,18 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                                       ),
                                       child: Row(
                                         children: [
-                                          if (narrow)
+                                          if (narrow && tasks)
+                                            Builder(
+                                              builder: (context) => TextButton(
+                                                onPressed: Scaffold.of(context)
+                                                    .openDrawer,
+                                                child: const TaskLabel(
+                                                  TaskCopy.navigation,
+                                                  size: 14,
+                                                ),
+                                              ),
+                                            )
+                                          else if (narrow)
                                             Builder(
                                               builder: (context) => IconButton(
                                                 tooltip: L10n.expandNavigation
@@ -782,7 +949,18 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                                                     .openDrawer,
                                               ),
                                             ),
-                                          if (spec != null && canPop)
+                                          if (tasks && spec != null && canPop)
+                                            TextButton(
+                                              onPressed: () => widget
+                                                  .navigatorKey
+                                                  .currentState
+                                                  ?.maybePop(),
+                                              child: const TaskLabel(
+                                                TaskCopy.back,
+                                                size: 14,
+                                              ),
+                                            )
+                                          else if (spec != null && canPop)
                                             IconButton(
                                               tooltip: MaterialLocalizations.of(
                                                 context,
@@ -803,19 +981,31 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                                                         const EdgeInsets.symmetric(
                                                           horizontal: 8,
                                                         ),
-                                                    child: BilingualHeaderTitle(
-                                                      spec.title,
-                                                      key: const ValueKey(
-                                                        'shell-header-title',
-                                                      ),
-                                                    ),
+                                                    child: tasks
+                                                        ? TaskLabel(
+                                                            spec.title,
+                                                            size: narrow
+                                                                ? 18
+                                                                : 26,
+                                                            weight:
+                                                                FontWeight.w700,
+                                                            color:
+                                                                TaskColors.ink,
+                                                            inline: !narrow,
+                                                          )
+                                                        : BilingualHeaderTitle(
+                                                            spec.title,
+                                                            key: const ValueKey(
+                                                              'shell-header-title',
+                                                            ),
+                                                          ),
                                                   ),
                                           ),
                                           if (spec != null)
                                             for (final action in spec.actions)
                                               if (action.form(narrow) != null)
                                                 action.form(narrow)!,
-                                          if (!narrow)
+                                          if (!narrow && !tasks)
                                             Padding(
                                               key: const ValueKey(
                                                 'shell-user-chip',
@@ -866,7 +1056,17 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                                                 ),
                                               ),
                                             ),
-                                          const LanguageModeMenuButton(),
+                                          if (tasks)
+                                            TextButton(
+                                              onPressed: showLanguages,
+                                              child: TaskLabel(
+                                                TaskCopy.language,
+                                                size: 14,
+                                                inline: !narrow,
+                                              ),
+                                            )
+                                          else
+                                            const LanguageModeMenuButton(),
                                           account,
                                         ],
                                       ),
@@ -886,6 +1086,11 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             },
           ),
         );
+        return tasks
+            ? TaskPresentation(
+                child: Theme(data: TaskColors.theme(), child: shell),
+              )
+            : shell;
       },
     );
   }

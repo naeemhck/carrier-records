@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:archive/archive.dart';
 import 'package:carrier_records/features/expenses/expense_repository.dart';
+import 'package:carrier_records/features/finance/financial_repository.dart';
 import 'package:carrier_records/features/masters/master_repository.dart';
 import 'package:carrier_records/features/reports/document_repository.dart';
 import 'package:carrier_records/features/reports/bilingual_output.dart';
@@ -14,6 +15,7 @@ import 'package:carrier_records/features/trips/trip_repository.dart';
 import 'package:carrier_records/preview/preview_backend.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// The design preview must feed the real repositories, so its payloads
 /// are exercised through them rather than asserted as raw JSON.
@@ -50,8 +52,63 @@ void main() {
 
   test('writes are refused', () async {
     final trips = SupabaseTripRepository(PreviewSession().client);
-    await expectLater(trips.save('id', 'request', 0, {}), throwsA(anything));
+    await expectLater(
+      trips.save('id', 'request', 0, {}),
+      throwsA(
+        isA<PostgrestException>().having((e) => e.code, 'code', 'PREVIEW'),
+      ),
+    );
   });
+
+  test(
+    'sample reads match the expense ledger and carry balances into December',
+    () async {
+      final client = PreviewSession().client;
+      final reports = ReportRepository(client);
+      final booked = (await ExpenseRepository(client).list())
+          .where((row) => row['effective'] == true)
+          .fold(
+            BigInt.zero,
+            (sum, row) => sum + LedgerAmount.fromJson(row['amount']).paisa,
+          );
+      final november = await reports.report('MONTHLY_VEHICLE', {
+        'from': '2026-11-01',
+        'to': '2026-11-30',
+      });
+      expect(
+        LedgerAmount.fromJson(november['totals']['vehicle_cost']).paisa,
+        booked,
+      );
+      final december = await reports.report('CLAIMS', {
+        'from': '2026-12-01',
+        'to': '2026-12-31',
+      });
+      expect(december['totals']['customer_outstanding'], '245000.00');
+      expect(december['totals']['owner_due'], '495000.00');
+    },
+  );
+
+  test(
+    'documents and masters honor search and a sample document can be exported',
+    () async {
+      final client = PreviewSession().client;
+      final masters = SupabaseMasterRepository(client);
+      expect(
+        (await masters.list(MasterKind.category, search: 'Tyres')).single.label,
+        'Tyres',
+      );
+      expect(await masters.list(MasterKind.category, search: 'zzz'), isEmpty);
+      final documents = DocumentRepository(client);
+      final rows =
+          (await documents.list({'search': '0042'}, 0))['rows'] as List;
+      expect(rows.single['permanent_number'], 'DOC-2026-0042');
+      final snapshot = await OutputExportService(
+        ExportRepository(client),
+        documents,
+      ).issued(rows.single['id'] as String);
+      expect(snapshot['metadata']['document_number'], 'DOC-2026-0042');
+    },
+  );
 
   test('preview driver custody reconciles to the contributing trips', () async {
     final reports = ReportRepository(PreviewSession().client);

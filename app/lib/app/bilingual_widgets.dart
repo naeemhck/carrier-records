@@ -4,6 +4,7 @@ import 'bilingual_message.dart';
 import 'language_mode.dart';
 import 'owned_presentation.dart';
 import 'karvaan_typography.dart';
+import 'task_presentation.dart';
 
 /// Urdu runs never inherit Material's Latin line height, which compresses
 /// Urdu ink into adjacent labels, especially at 200%.
@@ -28,7 +29,10 @@ TextStyle _urduStyle(
 }) {
   final base = DefaultTextStyle.of(context).style.merge(requested);
   final latin = base.fontSize ?? KarvaanTypography.body;
-  final size = companion
+  final taskView = TaskPresentation.of(context);
+  final size = taskView
+      ? latin.clamp(15.0, double.infinity)
+      : companion
       ? (latin * KarvaanTypography.urduCompanionRatio).clamp(
           KarvaanTypography.urduMinimum,
           KarvaanTypography.urduCompanionMaximum,
@@ -40,11 +44,12 @@ TextStyle _urduStyle(
     fontFamily: KarvaanTypography.urduBodyFamily,
     fontFamilyFallback: KarvaanTypography.urduFallback,
     fontSize: size,
+    height: taskView ? 1.6 : null,
     fontWeight: companion
         ? FontWeight.w400
         : base.fontWeight ?? FontWeight.w400,
     fontFeatures: KarvaanTypography.figureFeatures,
-    color: companion && tinted && color != null
+    color: !taskView && companion && tinted && color != null
         ? color.withValues(alpha: _companionTint)
         : color,
     backgroundColor: base.backgroundColor,
@@ -81,6 +86,7 @@ Widget _bilingualPair(
   bool? stacked,
 }) {
   stacked ??=
+      TaskPresentation.of(context) ||
       context.findAncestorWidgetOfExactType<DataTable>() != null ||
       MediaQuery.sizeOf(context).width < 600;
   return Semantics(
@@ -255,7 +261,12 @@ class BilingualCaption extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LanguageModeBuilder(
     builder: (context, mode) {
-      final effective = style ?? KarvaanTypography.textTheme.bodySmall;
+      final effective = TaskPresentation.of(context)
+          ? (style ?? const TextStyle()).copyWith(
+              fontSize: (style?.fontSize ?? 16.0).clamp(15.0, double.infinity),
+              height: style?.height ?? 1.35,
+            )
+          : style ?? KarvaanTypography.textTheme.bodySmall;
       final english = Text(
         text.en,
         style: effective,
@@ -385,6 +396,9 @@ InputDecoration bilingualDecoration(
       ? ownedMessage(label.source)
       : null;
   if (message == null || message.ur.isEmpty) return source;
+  if (TaskPresentation.of(context)) {
+    return source.copyWith(label: BilingualText(message, stacked: false));
+  }
   // Every mode keeps the field to one label line (GUI refresh): the Urdu
   // companion no longer rides in a helper row beneath each field.
   return source.copyWith(label: BilingualFloatingLabel(message));

@@ -120,7 +120,8 @@ abstract interface class FinancialCommands {
 }
 
 class FinancialRepository implements FinancialCommands {
-  FinancialRepository(this.client);
+  FinancialRepository(this.client, {this.onPosted});
+  final void Function()? onPosted;
   final SupabaseClient client;
   @override
   Future<Map<String, dynamic>> trip(RecordId id) async =>
@@ -133,17 +134,22 @@ class FinancialRepository implements FinancialCommands {
     String kind,
     String request,
     Map<String, dynamic> payload,
-  ) async => Map<String, dynamic>.from(
-    await client.rpc(
-      'post_financial_event',
-      params: {
-        'event_kind': kind,
-        'request_id': request,
-        'expected_version': 0,
-        'payload': payload,
-      },
-    ) as Map,
-  );
+  ) async {
+    final result = Map<String, dynamic>.from(
+      await client.rpc(
+        'post_financial_event',
+        params: {
+          'event_kind': kind,
+          'request_id': request,
+          'expected_version': 0,
+          'payload': payload,
+        },
+      ) as Map,
+    );
+    onPosted?.call();
+    return result;
+  }
+
   Future<Map<String, dynamic>> receipt(
     RecordId request,
     CustomerReceipt receipt,

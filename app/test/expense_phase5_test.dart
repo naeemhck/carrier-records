@@ -4,6 +4,7 @@
 import 'bilingual_finders.dart';
 
 import 'package:carrier_records/app/karvaan_design.dart';
+import 'package:carrier_records/app/task_presentation.dart';
 import 'package:carrier_records/features/expenses/expense_workspace.dart';
 import 'package:carrier_records/features/masters/master_repository.dart';
 import 'package:flutter/material.dart';
@@ -12,7 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'expense_workspace_test.dart'
     show ExpensesFake, ExpenseMasters, PickerFake;
 import 'payment_workspace_test.dart' show PaymentsFake;
-import 'trip_workspace_test.dart' show FakeTrips;
+import 'trip_workspace_test.dart' show FakeTrips, FakeMasters;
 
 class ListedExpenses extends ExpensesFake {
   @override
@@ -91,6 +92,21 @@ Widget workspaceHarness({ExpensesFake? expenses}) => MaterialApp(
 );
 
 void main() {
+  testWidgets('Empty expense categories tell staff to ask an administrator', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      TaskPresentation(child: entryHarness(masters: FakeMasters())),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'No expense categories are set up. Ask an administrator to add one.',
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('amount input shows a formatted figure caption beneath it', (
     tester,
   ) async {

@@ -84,6 +84,13 @@ void main() {
       matching: find.byType(Scrollable),
     );
     expect(heroScrollables, findsOneWidget);
+    expect(
+      find.ancestor(
+        of: find.text(L10n.tripDetails.en),
+        matching: heroScrollables,
+      ),
+      findsOneWidget,
+    );
     // The tab bar is reachable within a short scroll of that one area
     // and lands inside the viewport (the ListView builds it lazily).
     await tester.scrollUntilVisible(

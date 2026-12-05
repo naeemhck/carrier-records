@@ -40,6 +40,72 @@ class Backend:
  def rpc(self,name,body=None,token=None,priv=False):return self.call('/rest/v1/rpc/'+name,body or {},token,priv)
  def login(self,user,password,business):return self.call('/auth/v1/token?grant_type=password',{'email':user+'.'+business+'@staff.invalid','password':password})['access_token']
 
+
+def seed_expense_categories(backend, admin_token, staff_token, business):
+    """Seed the approved synthetic QA list through the master-record command."""
+    identity = {'project_ref': REF, 'business_id': business, 'purpose': 'synthetic-only'}
+    require(REF == 'nxyjjjxvgibehovlyycx' and business == '9807abdd-e187-4774-8d08-7220a9062524',
+            'Expense-category seed requires the dedicated TEST project and business')
+    for token, username, role in ((admin_token, 'qa_admin', 'ADMIN'), (staff_token, 'qa_khi', 'STAFF')):
+        profile = backend.rpc('get_session_profile', token=token)
+        require(profile['business_id'] == business and profile['username'] == username
+                and profile['role'] == role and not profile['must_change_password']
+                and backend.rpc('karvaan_qa_identity', token=token) == identity,
+                'Expense-category session failed the TEST identity check')
+
+    manifest = ROOT / 'tools/karvaan/qa-expense-categories.json'
+    payloads = json.loads(manifest.read_text(encoding='utf-8'))
+    approved_names = ('Diesel', 'Tolls', 'Driver allowance', 'Repairs', 'Tyres')
+    require(payloads == [{'name': name, 'archived': False} for name in approved_names],
+            'Expense-category manifest differs from the approved list')
+
+    existing = {}
+    offset = 0
+    allowed_names = {name.casefold(): name for name in approved_names}
+    while True:
+        page = backend.rpc('list_master_records', {
+            'kind': 'CATEGORY', 'include_archived': True, 'page_offset': offset,
+        }, admin_token)
+        if not page:
+            break
+        for row in page:
+            name = row['name']
+            if name.casefold() in allowed_names:
+                require(name == allowed_names[name.casefold()] and row['archived_at'] is None
+                        and name not in existing, 'An approved category already conflicts with the seed')
+                existing[name] = row
+            else:
+                require(row['archived_at'] is not None, 'QA already has an unapproved active category')
+        offset += len(page)
+
+    namespace = uuid.UUID(business)
+    created = 0
+    for payload in payloads:
+        name = payload['name']
+        if name in existing:
+            continue
+        existing[name] = backend.rpc('save_master_record', {
+            'kind': 'CATEGORY',
+            'target_id': str(uuid.uuid5(namespace, f'qa-expense-category:{name}')),
+            'request_id': str(uuid.uuid5(namespace, f'qa-expense-category-create:{name}')),
+            'expected_version': 0,
+            'payload': payload,
+        }, admin_token)
+        created += 1
+
+    choices = backend.rpc('list_master_records', {'kind': 'CATEGORY'}, staff_token)
+    expected_ids = {name: row['id'] for name, row in existing.items()}
+    require(len(choices) == len(approved_names)
+            and {row['name']: row['id'] for row in choices} == expected_ids,
+            'QA staff expense choices differ from the approved active categories')
+    imports = backend.rpc('get_import_templates', token=staff_token)['category_codes']
+    codes = {row['name']: row['code'] for row in imports}
+    require(len(imports) == len(approved_names)
+            and codes == {name: f'CAT-{category_id}' for name, category_id in expected_ids.items()},
+            'QA staff Imports category codes do not match the expense choices')
+    return created, {name: {'id': expected_ids[name], 'code': codes[name]} for name in approved_names}
+
+
 def seed():
  b=Backend();target=json.loads((FOLDER/'target.json').read_text());business=target['business_id'];authfile=FOLDER/'tester-credentials.dpapi';statefile=FOLDER/'seed-state.json'
  require(not statefile.exists(),'Seed already started; inspect recorded progress, do not recreate users')

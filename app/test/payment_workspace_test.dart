@@ -3,8 +3,11 @@ import 'bilingual_finders.dart';
 import 'dart:async';
 import 'dart:io';
 
+import 'package:carrier_records/app/task_design.dart';
+import 'package:carrier_records/app/karvaan_choice_field.dart';
 import 'package:carrier_records/core/domain/record_context.dart';
 import 'package:carrier_records/features/finance/financial_repository.dart';
+import 'package:carrier_records/features/finance/payment_model.dart';
 import 'package:carrier_records/features/finance/payment_workspace.dart';
 import 'package:carrier_records/features/masters/master_repository.dart';
 import 'package:flutter/material.dart';
@@ -84,7 +87,150 @@ class PaymentsFake implements FinancialCommands {
   }
 }
 
+class MultipleClaimsPayments extends PaymentsFake {
+  @override
+  Future<Map<String, dynamic>> trip(RecordId id) async {
+    final ledger = await super.trip(id);
+    final claims = (ledger['claims'] as List).cast<Map<String, dynamic>>();
+    return {
+      ...ledger,
+      'claims': [
+        ...claims,
+        {...claims.single, 'line_id': 'second', 'remaining': '20.00'},
+      ],
+    };
+  }
+}
+
 void main() {
+  testWidgets('Give money explains why the selected trip cannot be paid', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      TaskPresentation(
+        child: MaterialApp(
+          home: PaymentWorkspace(
+            finance: PaymentsFake(),
+            trips: PaymentTrips(),
+            masters: PaymentMasters(),
+            offices: const [
+              {'id': 'office', 'name': 'Origin'},
+            ],
+            initialTrip: tripId,
+            initialAction: PaymentAction.owner,
+            initialPayer: 'broker',
+            initialPayee: 'owner',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(BigActionButton, 'Next'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'This trip has no matching amount to pay with money held by this payer.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Tapping a receipt claim card selects the dropdown claim', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      TaskPresentation(
+        child: MaterialApp(
+          home: PaymentWorkspace(
+            finance: MultipleClaimsPayments(),
+            trips: PaymentTrips(),
+            masters: PaymentMasters(),
+            offices: const [
+              {'id': 'office', 'name': 'Origin'},
+            ],
+            initialTrip: tripId,
+            initialPayer: 'customer',
+            initialPayee: 'broker',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(BigActionButton, 'Next'));
+    await tester.pumpAndSettle();
+    final card = find.byType(ChoiceCard).first;
+    final dropdown = find.byWidgetPredicate(
+      (widget) =>
+          widget is KarvaanChoiceField<String> &&
+          widget.items?.any((option) => option.value == 'claim') == true,
+    );
+    expect(tester.widget<ChoiceCard>(card).selected, isFalse);
+    await tester.ensureVisible(card);
+    await tester.tap(card);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceCard>(card).selected, isTrue);
+    expect(
+      tester.widget<KarvaanChoiceField<String>>(dropdown).initialValue,
+      'claim',
+    );
+    await tester.ensureVisible(dropdown);
+    await tester.tap(dropdown);
+    await tester.pumpAndSettle();
+    final secondOption = find.ancestor(
+      of: englishTextContaining('20.00'),
+      matching: find.byWidgetPredicate((widget) => widget is PopupMenuItem),
+    );
+    await tester.tap(secondOption);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<KarvaanChoiceField<String>>(dropdown).initialValue,
+      'second',
+    );
+    expect(tester.widget<ChoiceCard>(card).selected, isFalse);
+    expect(
+      tester.widget<ChoiceCard>(find.byType(ChoiceCard).last).selected,
+      isTrue,
+    );
+  });
+
+  testWidgets('Removing the last allocation leaves the form usable', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PaymentWorkspace(
+          finance: PaymentsFake(),
+          trips: PaymentTrips(),
+          masters: PaymentMasters(),
+          offices: const [
+            {'id': 'office', 'name': 'Origin'},
+          ],
+          initialTrip: tripId,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final remove = find.widgetWithText(TextButton, 'Remove allocation');
+    await tester.ensureVisible(remove);
+    await tester.tap(remove);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(remove, findsNothing);
+    expect(
+      find.widgetWithText(TextButton, 'Add trip allocation'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('revoked scope hides payment form and its open party picker', (
     tester,
   ) async {
