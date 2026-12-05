@@ -4,7 +4,6 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:carrier_records/app/task_design.dart';
-import 'package:carrier_records/app/task_presentation.dart';
 import 'package:carrier_records/features/expenses/expense_workspace.dart';
 import 'package:carrier_records/features/expenses/expense_repository.dart';
 import 'package:carrier_records/features/masters/master_repository.dart';
@@ -81,7 +80,77 @@ class ExpensesFake implements ExpenseCommands {
   Future<Uint8List?> download(String expense) async => null;
 }
 
+class _ReceiptExpenses extends ExpensesFake {
+  @override
+  Future<List<Map<String, dynamic>>> list({int offset = 0}) async => [
+    {
+      'id': 'diesel-2026-12-05',
+      'expense_date': '2026-12-05',
+      'amount': '500.00',
+      'funding_source': 'SELF_FUNDED_COST',
+      'notes': 'Diesel for Karachi departure',
+    },
+  ];
+
+  @override
+  Future<Uint8List> download(String expense) async =>
+      Uint8List.fromList('%PDF-1.7'.codeUnits);
+}
+
 void main() {
+  testWidgets(
+    'Closing a private expense receipt keeps the expense detail open',
+    (tester) async {
+      final inner = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        TaskPresentation(
+          child: MaterialApp(
+            home: Navigator(
+              key: inner,
+              onGenerateRoute: (_) => MaterialPageRoute<void>(
+                builder: (_) => const Scaffold(body: Text('Home')),
+              ),
+            ),
+          ),
+        ),
+      );
+      inner.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => ExpenseWorkspace(
+            expenses: _ReceiptExpenses(),
+            finance: PaymentsFake(),
+            trips: FakeTrips(),
+            masters: ExpenseMasters(),
+            offices: const [],
+            guard: (child) => child,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final target in [
+        find.widgetWithText(ChoiceCard, 'Past expenses'),
+        find.text('Standalone maintenance'),
+        find.widgetWithText(TextButton, 'Private receipt'),
+      ]) {
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, 'Close'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Diesel for Karachi departure'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextButton>(
+              find.widgetWithText(TextButton, 'Private receipt'),
+            )
+            .onPressed,
+        isNotNull,
+      );
+    },
+  );
   testWidgets(
     'Same payer and cost bearer get funding guidance before expense review',
     (tester) async {

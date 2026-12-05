@@ -650,7 +650,7 @@ class _ExpenseWorkspaceState extends State<ExpenseWorkspace> {
         await showDialog<void>(
           animationStyle: AnimationStyle.noAnimation,
           context: context,
-          builder: (_) => widget.guard(
+          builder: (dialogContext) => widget.guard(
             AlertDialog(
               scrollable: true,
               title: const BilingualText(L10n.privateReceipt),
@@ -666,7 +666,7 @@ class _ExpenseWorkspaceState extends State<ExpenseWorkspace> {
               ),
               actions: [
                 TextButton(
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: () => Navigator.pop(dialogContext),
                   child: const BilingualCaption(L10n.close),
                 ),
               ],

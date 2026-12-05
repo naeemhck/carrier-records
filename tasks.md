@@ -549,4 +549,4 @@ The November spend report also showed PKR 122,000 and opened its filtered export
 
 The in-app browser stalled on direct printing. A 15-second fallback on web restores the controls and offers PDF download. The rebuilt browser preview showed the fallback and then reported the PDF saved. All 18 focused report and export tests passed with Arabic shaping enabled. An actual printer and authenticated posting remain unverified.
 
-2026-12-06 — Five organization-ready widget regressions failed as expected on a54eaae and passed after the fixes. They cover import confirmation in the nested navigator, staff document setup and numbered issuance, immediate trip office validation, expense funding guidance, and trip header totals during refresh. Signed-in QA verification and deployment remain with the owner.
+2026-12-06 — Organization-ready widget regressions cover import confirmation in the nested navigator, staff document setup and numbered issuance, immediate trip office validation, expense funding guidance, trip header totals during refresh, and closing a private receipt from expense details. Signed-in QA verification and deployment remain with the owner.
