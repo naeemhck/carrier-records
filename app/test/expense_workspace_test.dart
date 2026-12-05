@@ -3,6 +3,8 @@ import 'bilingual_finders.dart';
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:carrier_records/app/task_design.dart';
+import 'package:carrier_records/app/task_presentation.dart';
 import 'package:carrier_records/features/expenses/expense_workspace.dart';
 import 'package:carrier_records/features/expenses/expense_repository.dart';
 import 'package:carrier_records/features/masters/master_repository.dart';
@@ -80,6 +82,73 @@ class ExpensesFake implements ExpenseCommands {
 }
 
 void main() {
+  testWidgets(
+    'Same payer and cost bearer get funding guidance before expense review',
+    (tester) async {
+      tester.view.physicalSize = const Size(1200, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final expenses = ExpensesFake();
+      await tester.pumpWidget(
+        TaskPresentation(
+          child: MaterialApp(
+            home: ExpenseEntry(
+              expenses: expenses,
+              finance: PaymentsFake(),
+              trips: FakeTrips(),
+              masters: ExpenseMasters(),
+              offices: const [
+                {'id': 'khi', 'name': 'Karachi'},
+              ],
+              guard: (w) => w,
+              initialDraft: const {
+                'payload': {
+                  'office_id': 'khi',
+                  'amount': '500.00',
+                  'effective_date': '2026-12-05',
+                  'reason': 'Diesel for Karachi departure',
+                  'funding_source': 'PERSONAL_FUNDS',
+                },
+                'vehicle': {
+                  'id': 'vehicle',
+                  'registration': 'KHI-801',
+                  'current_owner_id': 'owner',
+                },
+                'category': {'id': 'category', 'name': 'Diesel'},
+                'payer': {'id': 'owner', 'display_name': 'Ahmed Transport'},
+                'bearer': {'id': 'owner', 'display_name': 'Ahmed Transport'},
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> tap(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      for (var step = 0; step < 3; step++) {
+        await tap(find.widgetWithText(BigActionButton, 'Next'));
+      }
+      expect(
+        find.textContaining('The payer and cost bearer are the same.'),
+        findsOneWidget,
+      );
+      final check = find.widgetWithText(BigActionButton, 'Check and confirm');
+      expect(tester.widget<BigActionButton>(check).onPressed, isNull);
+      await tap(find.text('Personal funds advanced'));
+      await tap(find.text('Payer personally bears this cost').last);
+      expect(
+        find.textContaining('The payer and cost bearer are the same.'),
+        findsNothing,
+      );
+      await tap(check);
+      expect(find.text('Step 5 of 5'), findsOneWidget);
+      expect(expenses.requests, isEmpty);
+    },
+  );
   testWidgets(
     'Lost posting retry keeps UUID; upload failure retries only receipt',
     (tester) async {

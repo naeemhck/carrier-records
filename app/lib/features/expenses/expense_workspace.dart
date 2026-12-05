@@ -1298,6 +1298,33 @@ class _ExpenseEntryState extends State<ExpenseEntry> {
                 funding == ExpenseFunding.held,
       )
       .toList();
+
+  Bilingual? get fundingGuidance {
+    if (funding == ExpenseFunding.held && trip == null) {
+      return const Bilingual(
+        'expense.funding.tripRequired',
+        'Choose a trip to spend held funds, or select a different funding source.',
+        'زیرِ تحویل رقم خرچ کرنے کے لیے ٹرپ منتخب کریں یا رقم کا دوسرا ذریعہ چنیں۔',
+      );
+    }
+    if (payer == null || bearer == null) return null;
+    if (funding == ExpenseFunding.personal && payer!.id == bearer!.id) {
+      return const Bilingual(
+        'expense.funding.sameParty',
+        'The payer and cost bearer are the same. Choose “Payer personally bears this cost”.',
+        'ادا کرنے والا اور خرچ کا ذمہ دار ایک ہی ہے۔ «ادا کرنے والا یہ خرچ ذاتی طور پر برداشت کرتا ہے» منتخب کریں۔',
+      );
+    }
+    if (funding == ExpenseFunding.self && payer!.id != bearer!.id) {
+      return const Bilingual(
+        'expense.funding.differentParties',
+        'If the payer is covering the cost for someone else, choose “Personal funds advanced”.',
+        'اگر ادا کرنے والا کسی دوسرے کی طرف سے خرچ کر رہا ہے تو «ذاتی رقم پیشگی دی گئی» منتخب کریں۔',
+      );
+    }
+    return null;
+  }
+
   void review() {
     try {
       final p = expensePayload(
@@ -1579,8 +1606,14 @@ class _ExpenseEntryState extends State<ExpenseEntry> {
                   : (v) => setState(() {
                       funding = v!;
                       reviewed = null;
+                      error = null;
                     }),
             ),
+            if (fundingGuidance case final guidance?)
+              BilingualText(
+                guidance,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
             if (payer?.id == owner &&
                 bearer?.id == owner &&
                 funding == ExpenseFunding.self)
@@ -1707,7 +1740,7 @@ class _ExpenseEntryState extends State<ExpenseEntry> {
         ),
       if (reviewed == null)
         FilledButton(
-          onPressed: locked ? null : review,
+          onPressed: locked || fundingGuidance != null ? null : review,
           child: const BilingualCaption(L10n.reviewExpense),
         )
       else ...[
@@ -1838,7 +1871,7 @@ class _ExpenseEntryState extends State<ExpenseEntry> {
               if (_taskStep == 3)
                 BigActionButton(
                   label: TaskCopy.check,
-                  onPressed: locked ? null : review,
+                  onPressed: locked || fundingGuidance != null ? null : review,
                 ),
               if (_taskStep == 4) ...confirmation,
             ],
