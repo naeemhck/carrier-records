@@ -1285,10 +1285,16 @@ Future<MasterRecord?> chooseMaster(
   MasterRepository repository,
   MasterKind kind, {
   String? role,
+  ValueChanged<MasterRecord>? onPicked,
 }) => showDialog<MasterRecord>(
   animationStyle: AnimationStyle.noAnimation,
   context: context,
-  builder: (_) => _MasterChoice(repository: repository, kind: kind, role: role),
+  builder: (_) => _MasterChoice(
+    repository: repository,
+    kind: kind,
+    role: role,
+    onPicked: onPicked,
+  ),
 );
 
 class _MasterChoice extends StatefulWidget {
@@ -1296,10 +1302,12 @@ class _MasterChoice extends StatefulWidget {
     required this.repository,
     required this.kind,
     this.role,
+    this.onPicked,
   });
   final MasterRepository repository;
   final MasterKind kind;
   final String? role;
+  final ValueChanged<MasterRecord>? onPicked;
   @override
   State<_MasterChoice> createState() => _MasterChoiceState();
 }
@@ -1406,6 +1414,7 @@ class _MasterChoiceState extends State<_MasterChoice> {
                             () => <String, int>{},
                           );
                           seen[r.id] = (seen[r.id] ?? 0) + 1;
+                          widget.onPicked?.call(r);
                           Navigator.pop(context, r);
                         },
                       ),
@@ -1725,8 +1734,27 @@ class _TripEditorState extends State<TripEditor> {
   }
 
   Future<void> pick(String field, MasterKind kind, {String? role}) async {
-    final r = await chooseMaster(context, widget.masters, kind, role: role);
+    final r = await chooseMaster(
+      context,
+      widget.masters,
+      kind,
+      role: role,
+      onPicked: field == 'destination'
+          ? (office) {
+              if (!mounted) return;
+              setState(() {
+                d.destination = office.id;
+                d.destinationName = office.label;
+                error = null;
+              });
+            }
+          : null,
+    );
     if (r == null || !mounted) return;
+    if (field == 'destination') {
+      if (d.version == 0) await defaults();
+      return;
+    }
     if (field == 'vehicle' && d.vehicle == r.id) return;
     setState(() {
       switch (field) {
@@ -1738,9 +1766,6 @@ class _TripEditorState extends State<TripEditor> {
         case 'driver':
           d.driver = r.id;
           d.driverName = r.label;
-        case 'destination':
-          d.destination = r.id;
-          d.destinationName = r.label;
         case 'route':
           d.route = r.id;
           d.routeName = r.label;
@@ -1751,7 +1776,7 @@ class _TripEditorState extends State<TripEditor> {
     // saved draft must retain its recorded owner and fare until that selection.
     if (field == 'vehicle') {
       await defaults(replaceOwner: true);
-    } else if (d.version == 0 && (field == 'route' || field == 'destination')) {
+    } else if (d.version == 0 && field == 'route') {
       await defaults();
     }
   }

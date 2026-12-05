@@ -1,4 +1,6 @@
 import 'package:carrier_records/app/bilingual.dart';
+import 'package:carrier_records/app/task_design.dart';
+import 'package:carrier_records/app/task_presentation.dart';
 import 'package:carrier_records/features/masters/master_repository.dart';
 import 'package:carrier_records/features/trips/trip_draft.dart';
 import 'package:carrier_records/features/trips/trip_repository.dart';
@@ -87,12 +89,78 @@ class FakeMasters implements MasterRepository {
   ) => throw UnimplementedError();
 }
 
+class _OfficeMasters extends FakeMasters {
+  @override
+  Future<List<MasterRecord>> list(
+    MasterKind kind, {
+    String search = '',
+    int offset = 0,
+    bool archived = false,
+  }) async => [
+    MasterRecord({'id': 'khi', 'code': 'KHI', 'name': 'Karachi'}),
+    MasterRecord({'id': 'isb', 'code': 'ISB', 'name': 'Islamabad'}),
+  ];
+}
+
 TripDraft emptyDraft() => TripDraft()
   ..vehicle = 'vehicle'
   ..origin = 'origin'
   ..destination = 'destination'
   ..kind = 'EMPTY';
 void main() {
+  testWidgets(
+    'New trip validates the just-picked destination on the first Next',
+    (tester) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final draft = TripDraft()..origin = 'khi';
+      await tester.pumpWidget(
+        TaskPresentation(
+          child: MaterialApp(
+            home: TripEditor(
+              repository: FakeTrips(),
+              masters: _OfficeMasters(),
+              offices: const [
+                {'id': 'khi', 'name': 'Karachi'},
+              ],
+              draft: draft,
+            ),
+          ),
+        ),
+      );
+      final next = find.widgetWithText(BigActionButton, 'Next');
+      final destination = find.widgetWithText(ChoiceCard, 'Destination office');
+      Future<void> chooseDestination() async {
+        await tester.ensureVisible(destination);
+        await tester.tap(destination);
+        await tester.pumpAndSettle();
+      }
+
+      await chooseDestination();
+      await tester.tap(find.widgetWithText(ListTile, 'Karachi').last);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(next);
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      expect(find.text('Step 1 of 5'), findsOneWidget);
+      expect(
+        find.text('Choose two different offices for the trip.'),
+        findsOneWidget,
+      );
+
+      final advance = tester.widget<BigActionButton>(next).onPressed!;
+      await chooseDestination();
+      // Run the selection and immediate advance before the dialog Future resumes.
+      tester
+          .widget<ListTile>(find.widgetWithText(ListTile, 'Islamabad'))
+          .onTap!();
+      advance();
+      await tester.pumpAndSettle();
+      expect(find.text('Step 2 of 5'), findsOneWidget);
+      expect(draft.destination, 'isb');
+    },
+  );
   testWidgets('scope change hides an already opened draft editor', (
     tester,
   ) async {
