@@ -20,9 +20,11 @@ Open Excel imports / درآمد and download the current template from the appli
 - **Take money / پیسے لیں:** Pick the payer and recipient. Select the trip and the amount to apply. Check the balance on the review screen before confirming.
 - **Give money / پیسے دیں:** Pick who paid and who received it. Select the trip and the available funds. Confirm only after checking the amount and recipient.
 - **Add expense / خرچ شامل کریں:** Pick the category and vehicle. Enter the amount, who paid and who bears the cost. Add a receipt if available.
-- **Documents / دستاویزات:** Find the trip invoice or report. Pick the language, verify the amount and recipient, then issue or export as needed.
+- **Documents / دستاویزات:** Choose **Create document**. Select the recipient and trip for a customer invoice, or select a customer, owner or broker and an eligible actual payment for a receipt. Preview the record, verify the details, then select **Issue document** and confirm. The numbered record appears in **Issued documents**.
 
-**Save / share PDF** and **Save / share Excel** export the current preview without issuing it. Choose **Issue document** and confirm to create a numbered record in **Issued documents**.
+Only customer invoices and payment receipts for an external recipient can be issued. Staff and administrators can issue them when they have server-authorized access to the records and an eligible recording office. Both preview and issuance require an administrator to have saved Company setup, a nonblank company name, and a nonblank display name for the signed-in issuer. When setup is incomplete, staff should ask an administrator to save Company details and check their display name, then preview again. Administrators can open Company directly from the setup message.
+
+Reports and internal receipt previews offer export and print. **Save / share PDF**, **Save / share Excel** and **Print** use the preview without filing a numbered document.
 
 **Create linked return / منسلک واپسی کا سفر بنائیں** appears in Trip details for a non-cancelled trip when you can record trips at its destination office. The return starts at that office and uses the same vehicle. An Arrived trip is eligible. Staff assigned only to Karachi can open the outbound Karachi-to-Islamabad trip, then ask the Islamabad office to create its linked return. Cancelled trips cannot be linked as the outbound trip.
 

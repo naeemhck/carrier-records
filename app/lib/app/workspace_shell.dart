@@ -227,6 +227,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       Map<String, dynamic>? initialCommand,
       String? supersedesId,
       bool previewOnOpen = false,
+      bool documentFirst = false,
     }) => OutputWorkspace(
       commands: OutputRepository(client),
       masters: masters,
@@ -239,6 +240,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       initialCommand: initialCommand,
       supersedesId: supersedesId,
       previewOnOpen: previewOnOpen,
+      documentFirst: documentFirst,
+      onCompanySetup: () => open(WorkspaceDestination.masters),
       openPartyPayment: (number, party, name, role) async {
         final navigator = widget.navigatorKey.currentState!;
         final page = await trips.list(search: number);
@@ -277,18 +280,20 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         );
       },
     );
-    void configure({
+    Future<void> configure({
       Map<String, dynamic>? command,
       String? supersedesId,
       bool previewOnOpen = false,
-    }) {
-      widget.navigatorKey.currentState!.push<void>(
+      bool documentFirst = false,
+    }) async {
+      await widget.navigatorKey.currentState!.push<void>(
         MaterialPageRoute(
           builder: (_) => guard(
             outputPage(
               initialCommand: command,
               supersedesId: supersedesId,
               previewOnOpen: previewOnOpen,
+              documentFirst: documentFirst,
             ),
           ),
         ),
@@ -512,7 +517,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       WorkspaceDestination.documents => DocumentWorkspace(
         commands: documents,
         guard: guard,
-        onConfigure: () => configure(),
+        onConfigure: () => configure(documentFirst: true),
         onSupersede: (command, id) =>
             configure(command: command, supersedesId: id),
         fileActions: (doc) => OutputFileActions(

@@ -18,7 +18,7 @@ class DocumentWorkspace extends StatefulWidget {
     this.fileActions,
     this.onConfigure,
   });
-  final VoidCallback? onConfigure;
+  final Future<void> Function()? onConfigure;
   final DocumentCommands commands;
   final void Function(Map<String, dynamic>, String) onSupersede;
   final Widget Function(Widget) guard;
@@ -44,6 +44,11 @@ class _DocumentWorkspaceState extends State<DocumentWorkspace> {
 
   void reload() {
     rows = widget.commands.list({'search': search.text.trim()}, offset);
+  }
+
+  Future<void> configure() async {
+    await widget.onConfigure!();
+    if (mounted) setState(reload);
   }
 
   List<dynamic> _orderedDocuments(List rows) {
@@ -119,7 +124,7 @@ class _DocumentWorkspaceState extends State<DocumentWorkspace> {
       if (widget.onConfigure != null)
         BigActionButton(
           label: TaskCopy.createDocument,
-          onPressed: widget.onConfigure,
+          onPressed: configure,
           icon: Icons.post_add,
         ),
       TaskCard(
@@ -232,12 +237,12 @@ class _DocumentWorkspaceState extends State<DocumentWorkspace> {
       if (widget.onConfigure != null)
         ShellHeaderAction(
           child: TextButton.icon(
-            onPressed: widget.onConfigure,
+            onPressed: configure,
             icon: const Icon(Icons.post_add),
             label: const BilingualCaption(L10n.createReport),
           ),
           compactChild: IconButton(
-            onPressed: widget.onConfigure,
+            onPressed: configure,
             icon: const Icon(Icons.post_add),
             tooltip: L10n.createReport.inMode(
               LanguageModeStore.instance.mode.value,

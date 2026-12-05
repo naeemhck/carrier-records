@@ -5,10 +5,28 @@ import 'dart:async';
 
 import 'package:carrier_records/features/reports/document_repository.dart';
 import 'package:carrier_records/features/reports/document_workspace.dart';
+import 'package:carrier_records/features/reports/output_workspace.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'output_workspace_test.dart' show OutputsFake;
+import 'trip_workspace_test.dart' show FakeMasters, FakeTrips;
+
+class _DocumentSetupOutput extends OutputsFake {
+  bool setupComplete = false;
+
+  @override
+  Future<Map<String, dynamic>> prepare(Map<String, dynamic> command) {
+    if (!setupComplete) {
+      throw const PostgrestException(
+        message: 'COMPANY_SETUP_REQUIRED',
+        code: '22023',
+      );
+    }
+    return super.prepare(command);
+  }
+}
 
 class DocumentFake implements DocumentCommands {
   final requests = <String>[], bodies = <Map<String, dynamic>>[];
@@ -92,6 +110,60 @@ class SearchDocumentFake extends DocumentFake {
 }
 
 void main() {
+  testWidgets(
+    'Staff invoice explains setup and reaches numbered issuance after preview',
+    (tester) async {
+      final output = _DocumentSetupOutput();
+      final documents = DocumentFake();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OutputWorkspace(
+            commands: output,
+            masters: FakeMasters(),
+            trips: FakeTrips(),
+            offices: const [],
+            documents: documents,
+            administrator: false,
+            initialCommand: const {
+              'report_kind': 'CUSTOMER_INVOICE',
+              'recipient_kind': 'CUSTOMER',
+              'recipient_id': 'customer',
+              'recipient_name': 'Ahmed Motors',
+              'filters': {'trip_id': 'trip'},
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final preview = find.widgetWithText(FilledButton, 'Preview');
+      await tester.tap(preview);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Ask an administrator to save Company details'),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(FilledButton, 'Issue document'), findsNothing);
+      output.setupComplete = true;
+      await tester.tap(preview);
+      await tester.pumpAndSettle();
+      final issue = find.widgetWithText(FilledButton, 'Issue document');
+      await tester.ensureVisible(issue);
+      await tester.tap(issue);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirm issuance'));
+      await tester.pump();
+      expect(documents.bodies.single['report_kind'], 'CUSTOMER_INVOICE');
+      expect(documents.bodies.single['recipient_id'], 'customer');
+      final snapshot = await output.prepare(output.preparations.first);
+      documents.pending.complete({
+        'id': 'invoice',
+        'permanent_number': 'INV-2026-000001',
+        'snapshot': snapshot,
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('INV-2026-000001'), findsOneWidget);
+    },
+  );
   testWidgets('document list keeps configuration reachable at320px and200%', (
     tester,
   ) async {
@@ -110,7 +182,9 @@ void main() {
             commands: commands,
             onSupersede: (_, _) {},
             guard: (w) => w,
-            onConfigure: () => configured = true,
+            onConfigure: () async {
+              configured = true;
+            },
           ),
         ),
       ),

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/karvaan_design.dart';
 import '../../app/shell_header.dart';
+import '../../app/task_design.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -35,8 +36,6 @@ String outputError(Object error) => error is FormatException
     ? error.message
     : error is PostgrestException && error.code == 'PT409'
     ? 'Preset changed. Reload presets and review before saving again.'
-    : error is PostgrestException && error.message == 'COMPANY_SETUP_REQUIRED'
-    ? 'Administrator company setup is required for document previews.'
     : 'Unable to prepare output or manage preset. Check the required filters and current permission, then retry.';
 
 class OutputWorkspace extends StatefulWidget {
@@ -54,6 +53,8 @@ class OutputWorkspace extends StatefulWidget {
     this.supersedesId,
     this.openPartyPayment,
     this.previewOnOpen = false,
+    this.documentFirst = false,
+    this.onCompanySetup,
   });
   final OutputCommands commands;
   final MasterRepository masters;
@@ -66,6 +67,8 @@ class OutputWorkspace extends StatefulWidget {
   final Map<String, dynamic>? initialCommand;
   final String? supersedesId;
   final bool previewOnOpen;
+  final bool documentFirst;
+  final VoidCallback? onCompanySetup;
   final Future<void> Function(
     String trip,
     String party,
@@ -113,6 +116,9 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
   String? error;
   Bilingual? validationMessage;
   bool busy = false;
+  bool setupRequired = false;
+  bool get isDocument =>
+      report == 'CUSTOMER_INVOICE' || report == 'PAYMENT_RECEIPT';
   bool get needsTrip => report == 'TRIP_PROFIT' || report == 'CUSTOMER_INVOICE';
   bool get needsPayment => report == 'PAYMENT_RECEIPT';
   String get today => DateTime.now()
@@ -132,6 +138,10 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
   @override
   void initState() {
     super.initState();
+    if (widget.documentFirst) {
+      report = 'CUSTOMER_INVOICE';
+      recipient = 'CUSTOMER';
+    }
     final initial = widget.initialCommand;
     if (initial != null) {
       report = initial['report_kind'] as String;
@@ -185,6 +195,7 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
       selection = null;
       preview = null;
       error = null;
+      setupRequired = false;
       presetId = null;
     });
     try {
@@ -219,6 +230,7 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
       preview = null;
       error = null;
       validationMessage = null;
+      setupRequired = false;
     });
   }
 
@@ -315,6 +327,7 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
       validationMessage = null;
       if (start == 0) preview = null;
       error = null;
+      setupRequired = false;
     });
     try {
       final data = await widget.commands.prepare({
@@ -323,7 +336,13 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
       });
       if (mounted) setState(() => preview = data);
     } catch (e) {
-      if (mounted) setState(() => error = outputError(e));
+      if (mounted) {
+        setState(() {
+          setupRequired =
+              e is PostgrestException && e.message == 'COMPANY_SETUP_REQUIRED';
+          if (!setupRequired) error = outputError(e);
+        });
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -430,6 +449,7 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
             exporter: widget.exporter,
             initialCommand: contextCommand,
             supersedesId: id,
+            onCompanySetup: widget.onCompanySetup,
           ),
         ),
       ),
@@ -472,13 +492,22 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
           ),
         ),
       if (widget.documents != null &&
-          ['CUSTOMER_INVOICE', 'PAYMENT_RECEIPT'].contains(report) &&
-          recipient != 'INTERNAL')
+          isDocument &&
+          recipient != 'INTERNAL' &&
+          (preview!['rows'] as List).isNotEmpty)
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: FilledButton(
             onPressed: busy ? null : issueDocument,
             child: const BilingualCaption(L10n.issueDocument),
+          ),
+        ),
+      if (isDocument && (preview!['rows'] as List).isEmpty)
+        const BilingualText(
+          Bilingual(
+            'output.issue.empty',
+            'No matching records to issue. Check the recipient and selected record.',
+            'اجرا کے لیے کوئی متعلقہ ریکارڈ نہیں۔ وصول کنندہ اور منتخب ریکارڈ چیک کریں۔',
           ),
         ),
       if (widget.exporter != null)
@@ -599,7 +628,7 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
                   : (v) {
                       setState(() {
                         report = v!;
-                        recipient = recipients.first;
+                        recipient = isDocument ? 'CUSTOMER' : recipients.first;
                         trip = tripName = null;
                         validationMessage = null;
                         party = partyName = event = eventName = null;
@@ -659,6 +688,20 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
                     ? Bilingual.data(eventName)
                     : L10n.selectActualPaymentReceipt),
               ),
+            ),
+          if (isDocument)
+            BilingualText(
+              recipient == 'INTERNAL'
+                  ? const Bilingual(
+                      'output.issue.internal',
+                      'Internal receipts are for export. To issue a numbered receipt, choose a customer, owner or broker.',
+                      'اندرونی رسید برآمد کی جا سکتی ہے۔ نمبر والی رسید کے لیے گاہک، مالک یا بروکر منتخب کریں۔',
+                    )
+                  : const Bilingual(
+                      'output.issue.afterPreview',
+                      'Choose the recipient and record, then preview to issue a numbered document.',
+                      'وصول کنندہ اور ریکارڈ منتخب کریں، پھر نمبر والی دستاویز جاری کرنے کے لیے پیش منظر دیکھیں۔',
+                    ),
             ),
         ],
       ),
@@ -1002,6 +1045,29 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
                       color: Theme.of(context).colorScheme.error,
                     ),
                   ),
+                if (setupRequired) ...[
+                  BilingualText(
+                    widget.administrator
+                        ? const Bilingual(
+                            'output.setup.admin',
+                            'Save Company details and confirm your staff display name, then preview again.',
+                            'کمپنی کی تفصیل محفوظ کریں اور اپنا ظاہری نام چیک کریں، پھر دوبارہ پیش منظر دیکھیں۔',
+                          )
+                        : const Bilingual(
+                            'output.setup.staff',
+                            'Ask an administrator to save Company details and confirm your staff display name, then preview again.',
+                            'منتظم سے کمپنی کی تفصیل محفوظ کرنے اور اپنا ظاہری نام چیک کرنے کو کہیں، پھر دوبارہ پیش منظر دیکھیں۔',
+                          ),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                  if (widget.administrator && widget.onCompanySetup != null)
+                    TextButton(
+                      onPressed: widget.onCompanySetup,
+                      child: const BilingualCaption(L10n.company),
+                    ),
+                ],
                 chooseReport,
                 const SizedBox(height: 12),
                 if (needsTrip) Card(child: recordFilters) else setPeriod,
@@ -1036,7 +1102,7 @@ class _OutputWorkspaceState extends State<OutputWorkspace> {
       ],
     );
     final pageTitle = widget.supersedesId == null
-        ? L10n.createReport
+        ? (widget.documentFirst ? TaskCopy.createDocument : L10n.createReport)
         : L10n.supersedingDocument;
     final flowBar = Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
