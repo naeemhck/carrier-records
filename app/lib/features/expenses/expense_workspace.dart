@@ -132,6 +132,12 @@ class ExpenseStatusChip extends StatelessWidget {
   }
 }
 
+const _noExpenseCategories = Bilingual(
+  'expenses.noCategories',
+  'No expense categories are set up. Ask an administrator to add one.',
+  'خرچ کی کوئی قسم درج نہیں۔ منتظم سے ایک قسم شامل کرنے کو کہیں۔',
+);
+
 class _MasterPicker extends StatefulWidget {
   const _MasterPicker({required this.repo, required this.kind});
   final MasterRepository repo;
@@ -228,7 +234,12 @@ class _MasterPickerState extends State<_MasterPicker> {
                 ? Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const BilingualText(L10n.noRecordsFound),
+                      BilingualText(
+                        widget.kind == MasterKind.category &&
+                                search.text.trim().isEmpty
+                            ? _noExpenseCategories
+                            : L10n.noRecordsFound,
+                      ),
                       TextButton(
                         onPressed: () {
                           search.clear();
@@ -1147,6 +1158,8 @@ class _ExpenseEntryState extends State<ExpenseEntry> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 8,
         children: [
+          if (kind == MasterKind.category && snapshot.hasData && quick.isEmpty)
+            const TaskLabel(_noExpenseCategories),
           for (final record in quick)
             ChoiceCard(
               label: Bilingual.data(record.label),

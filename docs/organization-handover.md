@@ -8,6 +8,8 @@
 4. Have the administrator create the five named staff accounts and confirm each account's office access. Check that a staff member cannot view or post another office's records without permission.
 5. Have the owner check the master records and company details before using them to issue documents.
 
+Only administrators can create or edit expense categories. Staff select existing categories when adding expenses. QA can reuse the five names in [the preview category fixture](../tools/karvaan/qa-expense-categories.json) once the owner authorizes the QA data change. Create them through the existing administrator `save_master_record` command with kind `CATEGORY`. Get the generated codes from Excel imports before preparing expense rows.
+
 ## Import records
 
 Open Excel imports / درآمد and download the current template from the application. Use the application's template for the release being tested. Fill the approved master records first. Follow [Import setup](imports-setup.md) for sheet names, row keys, duplicate handling and date formats. Review the validation report and correct errors before confirming the batch. Reopen the imported records and reconcile their counts to the accepted rows.
