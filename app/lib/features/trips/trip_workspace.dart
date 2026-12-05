@@ -9,7 +9,6 @@ import 'dart:convert';
 import '../../app/karvaan_design.dart';
 import '../../app/shell_header.dart';
 import '../../app/task_design.dart';
-import '../../core/domain/business_date.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -2329,7 +2328,7 @@ class _TripEditorState extends State<TripEditor> {
         problem = 'Choose two different offices for the trip.';
       } else if (d.planned.trim().isNotEmpty) {
         try {
-          BusinessDate.parse(d.planned.trim());
+          d.plannedDate;
         } on FormatException {
           problem = 'Enter a valid dispatch date (YYYY-MM-DD).';
         }
