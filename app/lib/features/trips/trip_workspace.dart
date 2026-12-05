@@ -305,6 +305,7 @@ class _TripWorkspaceState extends State<TripWorkspace> {
     bool embedded = false,
     VoidCallback? onClose,
   }) => TripDetail(
+    key: ValueKey(id),
     repository: widget.repository,
     id: id,
     saved: saved,
@@ -3117,7 +3118,8 @@ class _TripDetailState extends State<TripDetail> {
       future: financials,
       builder: (context, snapshot) {
         String? outstanding;
-        if (snapshot.hasData && !snapshot.hasError) {
+        if (snapshot.connectionState == ConnectionState.done &&
+            snapshot.hasData) {
           try {
             outstanding = tripCustomerOutstanding(snapshot.data!);
           } on FormatException {
@@ -3341,6 +3343,9 @@ class _TripDetailState extends State<TripDetail> {
     final detailBody = FutureBuilder<Map<String, dynamic>>(
       future: data,
       builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
         if (snapshot.hasError) {
           return Padding(
             padding: const EdgeInsets.all(16),

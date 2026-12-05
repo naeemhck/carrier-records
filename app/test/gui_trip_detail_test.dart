@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'text_layout_qa_test.dart' show captureTextQa;
 
 import 'package:carrier_records/app/bilingual.dart';
@@ -66,7 +68,55 @@ class DetailFixture extends FakeTrips {
   }
 }
 
+class _RefreshingDetail extends DetailFixture {
+  final nextDetail = Completer<Map<String, dynamic>>();
+
+  @override
+  Future<Map<String, dynamic>> detail(String id) async {
+    final original = await super.detail(id);
+    if (details > 1) return nextDetail.future;
+    return {
+      ...original,
+      'totals': {
+        'customer_charge': '25000.00',
+        'commission': '0.00',
+        'owner_entitlement': '25000.00',
+        'car_count': 1,
+      },
+    };
+  }
+}
+
 void main() {
+  testWidgets('Trip header hides previous totals while a refresh is pending', (
+    tester,
+  ) async {
+    final repo = _RefreshingDetail();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: TripDetail(
+          repository: repo,
+          id: 'trip',
+          onEdit: (_) async {},
+          canReturn: (_) => false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final total = find.byKey(const ValueKey('trip-total-customer_charge'));
+    expect(total, findsOneWidget);
+    await tester.tap(find.byIcon(Icons.refresh));
+    await tester.pump();
+    expect(total, findsNothing);
+    final fresh = await DetailFixture().detail('trip');
+    repo.nextDetail.complete(fresh);
+    await tester.pumpAndSettle();
+    expect(total, findsOneWidget);
+    expect(
+      find.descendant(of: total, matching: find.text('PKR 100,000.00')),
+      findsOneWidget,
+    );
+  });
   for (final allowed in [true, false]) {
     testWidgets('Arrived linked return respects destination access: $allowed', (
       tester,
