@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'text_layout_qa_test.dart' show captureTextQa;
 
 import 'package:carrier_records/app/bilingual.dart';
@@ -11,12 +13,16 @@ import 'trip_workspace_test.dart' show FakeTrips;
 import 'trip_lifecycle_test.dart' show journey;
 
 class DetailFixture extends FakeTrips {
+  DetailFixture({this.state = 'DISPATCHED'});
+  final String state;
   int details = 0, histories = 0;
   @override
   Future<Map<String, dynamic>> detail(String id) async {
     details++;
     return {
       ...journey(),
+      'state': state,
+      'origin_office_id': 'khi',
       'trip_number': 'QA-GUI-000001',
       'registration': 'SYNTHETIC-123',
       'origin_name': 'Karachi',
@@ -62,7 +68,89 @@ class DetailFixture extends FakeTrips {
   }
 }
 
+class _RefreshingDetail extends DetailFixture {
+  final nextDetail = Completer<Map<String, dynamic>>();
+
+  @override
+  Future<Map<String, dynamic>> detail(String id) async {
+    final original = await super.detail(id);
+    if (details > 1) return nextDetail.future;
+    return {
+      ...original,
+      'totals': {
+        'customer_charge': '25000.00',
+        'commission': '0.00',
+        'owner_entitlement': '25000.00',
+        'car_count': 1,
+      },
+    };
+  }
+}
+
 void main() {
+  testWidgets('Trip header hides previous totals while a refresh is pending', (
+    tester,
+  ) async {
+    final repo = _RefreshingDetail();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: TripDetail(
+          repository: repo,
+          id: 'trip',
+          onEdit: (_) async {},
+          canReturn: (_) => false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final total = find.byKey(const ValueKey('trip-total-customer_charge'));
+    expect(total, findsOneWidget);
+    await tester.tap(find.byIcon(Icons.refresh));
+    await tester.pump();
+    expect(total, findsNothing);
+    final fresh = await DetailFixture().detail('trip');
+    repo.nextDetail.complete(fresh);
+    await tester.pumpAndSettle();
+    expect(total, findsOneWidget);
+    expect(
+      find.descendant(of: total, matching: find.text('PKR 100,000.00')),
+      findsOneWidget,
+    );
+  });
+  for (final allowed in [true, false]) {
+    testWidgets('Arrived linked return respects destination access: $allowed', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1400, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      String? returnOrigin;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TripDetail(
+            repository: DetailFixture(state: 'ARRIVED'),
+            id: 'trip',
+            canReturn: (office) => allowed && office == 'isb',
+            onEdit: (draft) async => returnOrigin = draft.origin,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final action = find.text(L10n.createLinkedReturn.en);
+      if (allowed) {
+        await tester.ensureVisible(action);
+        await tester.tap(action);
+        expect(returnOrigin, 'isb');
+      } else {
+        expect(action, findsNothing);
+        expect(
+          find.text('Ask the destination office to create the linked return.'),
+          findsOneWidget,
+        );
+      }
+    });
+  }
+
   for (final width in [320.0, 1280.0]) {
     for (final scale in [1.0, 2.0]) {
       testWidgets('detail keeps money separate and lazy tabs $width/$scale', (
@@ -103,15 +191,22 @@ void main() {
         // Redesign §5.4: the consignment money block is the ledger strip —
         // fare -> −commission -> =net, each amount shown once.
         final page = find.byKey(const ValueKey('trip-detail-scroll'));
+        final heading = find.text(L10n.tripDetails.en);
         final summary = find.byKey(
           const ValueKey('trip-total-customer_charge'),
         );
         final tabsFinder = find.byKey(const ValueKey('detail-tabs'));
         final summaryY = tester.getTopLeft(summary).dy;
         final tabsY = tester.getTopLeft(tabsFinder).dy;
+        final headingY = tester.getTopLeft(heading).dy;
         await tester.ensureVisible(find.byType(LedgerStrip).first);
         await tester.pumpAndSettle();
         expect(tester.getTopLeft(summary).dy, lessThan(summaryY));
+        expect(
+          tester.getTopLeft(heading).dy - headingY,
+          closeTo(tester.getTopLeft(summary).dy - summaryY, 1),
+          reason: 'The Trip details header scrolls with the summary',
+        );
         expect(
           tester.getTopLeft(tabsFinder).dy - tabsY,
           closeTo(tester.getTopLeft(summary).dy - summaryY, 1),

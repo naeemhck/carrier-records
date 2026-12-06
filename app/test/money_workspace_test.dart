@@ -1,13 +1,19 @@
 import 'package:carrier_records/app/bilingual.dart';
 import 'package:carrier_records/app/karvaan_design.dart';
+import 'package:carrier_records/app/task_presentation.dart';
+import 'package:carrier_records/features/finance/financial_repository.dart';
 import 'package:carrier_records/features/finance/money_workspace.dart';
 import 'package:carrier_records/features/finance/held_money_workspace.dart';
 import 'package:carrier_records/features/reports/report_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class MoneyFake implements ReportCommands {
   final kinds = <String>[];
+  String outstanding = '12000.00';
   @override
   Future<Map<String, dynamic>> report(
     String kind,
@@ -53,7 +59,7 @@ class MoneyFake implements ReportCommands {
     return {
       'totals': {
         for (final key in reportLabels.keys) key: '0.00',
-        'customer_outstanding': '12000.00',
+        'customer_outstanding': outstanding,
         'owner_due': '95000.00',
         'custody': '3000.00',
       },
@@ -70,6 +76,52 @@ class MoneyFake implements ReportCommands {
 }
 
 void main() {
+  testWidgets('Confirmed payment refreshes Money without reopening it', (
+    tester,
+  ) async {
+    final reports = MoneyFake();
+    final changes = ValueNotifier(0);
+    addTearDown(changes.dispose);
+    final client = (await tester.runAsync(
+      () async => SupabaseClient(
+        'https://example.invalid',
+        'test',
+        httpClient: MockClient((request) async {
+          expect(request.url.path, endsWith('/post_financial_event'));
+          reports.outstanding = '11000.00';
+          return http.Response(
+            '{}',
+            200,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      ),
+    ))!;
+    final finance = FinancialRepository(
+      client,
+      onPosted: () => changes.value++,
+    );
+    await tester.pumpWidget(
+      TaskPresentation(
+        child: MaterialApp(
+          home: MoneyWorkspace(
+            reports: reports,
+            balanceChanges: changes,
+            onViewTrips: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('PKR 12,000.00'), findsOneWidget);
+    await finance.post('CUSTOMER_RECEIPT', 'synthetic-request', {});
+    await tester.pumpAndSettle();
+    expect(find.text('PKR 11,000.00'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(client.dispose);
+  });
+
   testWidgets('a driver opens held money with the selected period', (t) async {
     final opened = <Object>[];
     await t.pumpWidget(

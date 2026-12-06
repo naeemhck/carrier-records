@@ -1,3 +1,5 @@
+import '../finance/financial_repository.dart';
+
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -57,7 +59,9 @@ class NativeReceiptPicker implements ReceiptPicker {
 }
 
 class ExpenseRepository implements ExpenseCommands {
-  ExpenseRepository(this.client);
+  ExpenseRepository(this.client, {FinancialRepository? finance})
+    : _finance = finance ?? FinancialRepository(client);
+  final FinancialRepository _finance;
   final SupabaseClient client;
   @override
   Future<List<Map<String, dynamic>>> list({int offset = 0}) async =>
@@ -69,17 +73,7 @@ class ExpenseRepository implements ExpenseCommands {
   Future<Map<String, dynamic>> post(
     String request,
     Map<String, dynamic> payload,
-  ) async => Map<String, dynamic>.from(
-    await client.rpc(
-      'post_financial_event',
-      params: {
-        'event_kind': 'EXPENSE',
-        'request_id': request,
-        'expected_version': 0,
-        'payload': payload,
-      },
-    ) as Map,
-  );
+  ) => _finance.post('EXPENSE', request, payload);
   @override
   Future<List<Map<String, dynamic>>> claims(String expense) async =>
       (await client.rpc(

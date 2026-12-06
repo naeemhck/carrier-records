@@ -1,8 +1,10 @@
 import 'package:carrier_records/app/bilingual.dart';
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../app/karvaan_choice_field.dart';
 import '../../app/shell_header.dart';
+import '../../app/task_design.dart';
 import 'document_repository.dart';
 import '../masters/master_repository.dart';
 import 'output_workspace.dart';
@@ -16,7 +18,7 @@ class DocumentWorkspace extends StatefulWidget {
     this.fileActions,
     this.onConfigure,
   });
-  final VoidCallback? onConfigure;
+  final Future<void> Function()? onConfigure;
   final DocumentCommands commands;
   final void Function(Map<String, dynamic>, String) onSupersede;
   final Widget Function(Widget) guard;
@@ -44,6 +46,31 @@ class _DocumentWorkspaceState extends State<DocumentWorkspace> {
     rows = widget.commands.list({'search': search.text.trim()}, offset);
   }
 
+  Future<void> configure() async {
+    await widget.onConfigure!();
+    if (mounted) setState(reload);
+  }
+
+  List<dynamic> _orderedDocuments(List rows) {
+    final list = List.of(rows);
+    int byIssued(dynamic a, dynamic b) => (a['issued_at'] ?? '')
+        .toString()
+        .compareTo((b['issued_at'] ?? '').toString());
+    switch (docSort) {
+      case 'oldest':
+        list.sort(byIssued);
+      case 'number':
+        list.sort(
+          (a, b) => (a['permanent_number'] ?? '').toString().compareTo(
+            (b['permanent_number'] ?? '').toString(),
+          ),
+        );
+      default:
+        list.sort((a, b) => byIssued(b, a));
+    }
+    return list;
+  }
+
   @override
   void dispose() {
     search.dispose();
@@ -59,6 +86,7 @@ class _DocumentWorkspaceState extends State<DocumentWorkspace> {
           builder: (_) => widget.guard(
             IssuedDocumentView(
               document: doc,
+              guard: widget.guard,
               actions: widget.fileActions?.call(doc),
               onSupersede: doc['can_supersede'] == true
                   ? () {
@@ -90,8 +118,117 @@ class _DocumentWorkspaceState extends State<DocumentWorkspace> {
     }
   }
 
+  Widget _taskDocuments() => TaskPage(
+    title: TaskCopy.documents,
+    children: [
+      if (widget.onConfigure != null)
+        BigActionButton(
+          label: TaskCopy.createDocument,
+          onPressed: configure,
+          icon: Icons.post_add,
+        ),
+      TaskCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [
+            const TaskLabel(L10n.documentNumberRecipient),
+            TextField(
+              controller: search,
+              decoration: const InputDecoration(prefixIcon: Icon(Icons.search)),
+              onChanged: (_) => setState(() {
+                offset = 0;
+                reload();
+              }),
+            ),
+            KarvaanChoiceField<String>(
+              initialValue: docSort,
+              items: [
+                for (final (value, label) in [
+                  ('newest', L10n.sortNewestFirst),
+                  ('oldest', L10n.sortOldestFirst),
+                  ('number', L10n.sortByNumber),
+                ])
+                  DropdownMenuItem(
+                    value: value,
+                    child: TaskLabel(label, inline: true),
+                  ),
+              ],
+              onChanged: (value) => setState(() => docSort = value ?? 'newest'),
+            ),
+          ],
+        ),
+      ),
+      FutureBuilder(
+        future: rows,
+        builder: (_, result) {
+          if (result.hasError) {
+            return TaskRetry(onRetry: () => setState(reload));
+          }
+          if (result.connectionState != ConnectionState.done) {
+            return const LinearProgressIndicator();
+          }
+          final data = result.data!;
+          final documents = _orderedDocuments(data['rows'] as List);
+          return Column(
+            spacing: 8,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (documents.isEmpty)
+                const TaskLabel(L10n.noIssuedDocumentsInYourCurrentScope),
+              for (final d in documents)
+                ChoiceCard(
+                  label: Bilingual.data(
+                    '${d['permanent_number']} · ${d['recipient']}',
+                  ),
+                  icon: Icons.description_outlined,
+                  detail: Text(
+                    displayField(
+                      'DATE',
+                      d['issued_at']
+                          ?.toString()
+                          .split(' ')
+                          .first
+                          .split('T')
+                          .first,
+                    ),
+                  ),
+                  onTap: () => open(d['id'] as String),
+                ),
+              Wrap(
+                spacing: 8,
+                children: [
+                  if (offset > 0)
+                    OutlinedButton(
+                      onPressed: () => setState(() {
+                        offset -= 50;
+                        reload();
+                      }),
+                      child: const TaskLabel(L10n.previous, inline: true),
+                    ),
+                  if (data['has_more'] == true)
+                    OutlinedButton(
+                      onPressed: () => setState(() {
+                        offset += 50;
+                        reload();
+                      }),
+                      child: const TaskLabel(L10n.next, inline: true),
+                    ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    ],
+  );
+
   @override
-  Widget build(BuildContext context) => ShellHeader(
+  Widget build(BuildContext context) => TaskPresentation.of(context)
+      ? _taskDocuments()
+      : _previousDocuments(context);
+
+  Widget _previousDocuments(BuildContext context) => ShellHeader(
     // Title + Create report live in the shell's single header row
     // (header compaction); the Create report action was a lone body row
     // here and is a header action now — same destination, same label.
@@ -100,12 +237,12 @@ class _DocumentWorkspaceState extends State<DocumentWorkspace> {
       if (widget.onConfigure != null)
         ShellHeaderAction(
           child: TextButton.icon(
-            onPressed: widget.onConfigure,
+            onPressed: configure,
             icon: const Icon(Icons.post_add),
             label: const BilingualCaption(L10n.createReport),
           ),
           compactChild: IconButton(
-            onPressed: widget.onConfigure,
+            onPressed: configure,
             icon: const Icon(Icons.post_add),
             tooltip: L10n.createReport.inMode(
               LanguageModeStore.instance.mode.value,
@@ -150,22 +287,7 @@ class _DocumentWorkspaceState extends State<DocumentWorkspace> {
                 return const Center(child: CircularProgressIndicator());
               }
               final data = result.data!;
-              final list = List.of(data['rows'] as List);
-              int byIssued(dynamic a, dynamic b) => (a['issued_at'] ?? '')
-                  .toString()
-                  .compareTo((b['issued_at'] ?? '').toString());
-              switch (docSort) {
-                case 'oldest':
-                  list.sort(byIssued);
-                case 'number':
-                  list.sort(
-                    (a, b) => (a['permanent_number'] ?? '')
-                        .toString()
-                        .compareTo((b['permanent_number'] ?? '').toString()),
-                  );
-                default:
-                  list.sort((a, b) => byIssued(b, a));
-              }
+              final list = _orderedDocuments(data['rows'] as List);
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -312,12 +434,59 @@ class IssuedDocumentView extends StatelessWidget {
     required this.document,
     this.onSupersede,
     this.actions,
+    this.guard = _unguarded,
   });
+  static Widget _unguarded(Widget child) => child;
   final Map<String, dynamic> document;
   final VoidCallback? onSupersede;
   final Widget? actions;
+  final Widget Function(Widget) guard;
+  Widget _preview() => OutputPreview(
+    data: Map<String, dynamic>.from(document['snapshot'] as Map),
+    onPage: (_) {},
+    busy: false,
+  );
+
+  Widget _details(BuildContext context) {
+    final title = Bilingual.data(document['permanent_number']);
+    return TaskPage(
+      title: title,
+      children: [
+        BigActionButton(
+          label: TaskCopy.openDocument,
+          icon: Icons.description_outlined,
+          onPressed: () => Navigator.of(context).push<void>(
+            MaterialPageRoute(
+              builder: (_) => guard(
+                TaskPage(title: title, children: [?actions, _preview()]),
+              ),
+            ),
+          ),
+        ),
+        if (document['superseded_by_number'] != null)
+          TaskLabel(
+            L10n.supersededBy.withValues([document['superseded_by_number']]),
+          ),
+        if (document['supersedes_number'] != null)
+          TaskLabel(
+            L10n.supersedes.withValues([document['supersedes_number']]),
+          ),
+        if (onSupersede != null)
+          BigActionButton(
+            label: L10n.prepareSupersedingDocument,
+            outline: true,
+            onPressed: onSupersede,
+          ),
+      ],
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => TaskPresentation.of(context)
+      ? _details(context)
+      : _previousDetails(context);
+
+  Widget _previousDetails(BuildContext context) => Scaffold(
     appBar: AppBar(
       toolbarHeight: 88 * MediaQuery.textScalerOf(context).scale(1),
       title: Text(document['permanent_number'] as String),
@@ -344,11 +513,7 @@ class IssuedDocumentView extends StatelessWidget {
               child: const BilingualCaption(L10n.prepareSupersedingDocument),
             ),
           ?actions,
-          OutputPreview(
-            data: Map<String, dynamic>.from(document['snapshot'] as Map),
-            onPage: (_) {},
-            busy: false,
-          ),
+          _preview(),
         ],
       ),
     ),
@@ -397,10 +562,12 @@ class _IssueDocumentDialogState extends State<IssueDocumentDialog> {
     try {
       final committed = await widget.commands.issue(request!, frozen!);
       if (mounted) Navigator.of(context).pop(committed);
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         setState(
-          () => error = 'Document was not confirmed. Retry the same request, or close and reload issued documents before preparing a changed request.',
+          () => error = e is PostgrestException && e.code == 'PREVIEW'
+              ? e.message
+              : 'Document was not confirmed. Retry the same request, or close and reload issued documents before preparing a changed request.',
         );
       }
     } finally {

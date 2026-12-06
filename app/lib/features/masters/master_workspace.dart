@@ -8,12 +8,14 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../app/karvaan_design.dart';
 import '../../app/karvaan_typography.dart';
 import '../../app/shell_header.dart';
+import '../../app/task_design.dart';
 import 'master_repository.dart';
 
 Bilingual masterRecordSummary(MasterKind kind, MasterRecord row) {
   final parts = <Bilingual>[
     if (row.data['code'] != null) Bilingual.data(row.value('code')),
-    ...row.roles.map(ownedMessage),
+    for (final role in row.roles)
+      role == 'CUSTOMER' ? TaskCopy.customerRole : ownedMessage(role),
     if (kind == MasterKind.vehicle)
       L10n.vehicleOwnerDriverSummary.withValues([
         row.value('current_owner_name'),
@@ -40,19 +42,35 @@ Bilingual masterRecordSummary(MasterKind kind, MasterRecord row) {
   return Bilingual(
     'master.recordSummary',
     parts.map((p) => p.en).join(' · '),
-    parts.map((p) => p.ur.isEmpty ? '\u2068${p.en}\u2069' : p.ur).join(' · '),
+    parts.every((p) => p.ur.isEmpty)
+        ? ''
+        : parts
+              .map((p) => p.ur.isEmpty ? '\u2068${p.en}\u2069' : p.ur)
+              .join(' · '),
   );
 }
 
 class MasterWorkspace extends StatefulWidget {
-  const MasterWorkspace({super.key, required this.repository});
+  const MasterWorkspace({
+    super.key,
+    required this.repository,
+    this.onLanguage,
+    this.initialKind = MasterKind.company,
+    this.directory = false,
+    this.guard = _unguarded,
+  });
+  static Widget _unguarded(Widget child) => child;
   final MasterRepository repository;
+  final VoidCallback? onLanguage;
+  final MasterKind initialKind;
+  final bool directory;
+  final Widget Function(Widget) guard;
   @override
   State<MasterWorkspace> createState() => _MasterWorkspaceState();
 }
 
 class _MasterWorkspaceState extends State<MasterWorkspace> {
-  MasterKind kind = MasterKind.company;
+  late MasterKind kind = widget.initialKind;
   final search = TextEditingController();
   int offset = 0;
   bool archived = false;
@@ -82,10 +100,8 @@ class _MasterWorkspaceState extends State<MasterWorkspace> {
       animationStyle: AnimationStyle.noAnimation,
       context: context,
       barrierDismissible: false,
-      builder: (_) => MasterDialog(
-        repository: widget.repository,
-        kind: kind,
-        record: record,
+      builder: (_) => widget.guard(
+        MasterDialog(repository: widget.repository, kind: kind, record: record),
       ),
     );
     if (!mounted) return;
@@ -97,8 +113,90 @@ class _MasterWorkspaceState extends State<MasterWorkspace> {
     reload();
   }
 
+  Widget _company() => TaskPage(
+    title: L10n.company,
+    maximum: 720,
+    children: [
+      FutureBuilder(
+        future: records,
+        builder: (_, snapshot) {
+          if (snapshot.hasError) return TaskRetry(onRetry: reload);
+          if (!snapshot.hasData) return const LinearProgressIndicator();
+          final company = snapshot.data!.firstOrNull;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
+            children: [
+              TaskCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 12,
+                  children: [
+                    for (final (field, label) in [
+                      ('name', L10n.company),
+                      ('address', TaskCopy.address),
+                      ('phone', TaskCopy.phone),
+                      ('email', TaskCopy.email),
+                    ])
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          TaskLabel(label, inline: true),
+                          if (company?.value(field).isNotEmpty == true)
+                            Text(company!.value(field))
+                          else
+                            const TaskLabel(
+                              TaskCopy.notAdded,
+                              size: 14,
+                              color: TaskColors.soft,
+                              inline: true,
+                            ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+              BigActionButton(
+                label: TaskCopy.change,
+                icon: Icons.edit_outlined,
+                onPressed: () => edit(company),
+              ),
+            ],
+          );
+        },
+      ),
+      ChoiceCard(
+        label: TaskCopy.masterRecords,
+        icon: Icons.business_outlined,
+        onTap: () => Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            builder: (_) => widget.guard(
+              MasterWorkspace(
+                repository: widget.repository,
+                initialKind: MasterKind.office,
+                directory: true,
+                guard: widget.guard,
+              ),
+            ),
+          ),
+        ),
+      ),
+      if (widget.onLanguage != null)
+        ChoiceCard(
+          label: TaskCopy.language,
+          icon: Icons.language_outlined,
+          onTap: widget.onLanguage,
+        ),
+    ],
+  );
+
   @override
-  Widget build(BuildContext context) => ShellHeader(
+  Widget build(BuildContext context) =>
+      TaskPresentation.of(context) && !widget.directory
+      ? _company()
+      : _directory(context);
+
+  Widget _directory(BuildContext context) => ShellHeader(
     // Title lives in the shell's single header row (header compaction).
     title: L10n.companyAndMasterRecords,
     child: Scaffold(
@@ -163,7 +261,7 @@ class _MasterWorkspaceState extends State<MasterWorkspace> {
                         suffixIcon: const Icon(Icons.search),
                       ),
                     ),
-                    onSubmitted: (_) {
+                    onChanged: (_) {
                       offset = 0;
                       reload();
                     },
@@ -382,6 +480,11 @@ class _MasterDialogState extends State<MasterDialog> {
       error = null;
     });
     try {
+      final email = fields['email']?.text.trim() ?? '';
+      if (email.isNotEmpty &&
+          !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)) {
+        throw const FormatException('Enter a valid email address.');
+      }
       final payload = masterPayload(
         widget.kind,
         fields.map((key, controller) => MapEntry(key, controller.text)),
@@ -408,7 +511,9 @@ class _MasterDialogState extends State<MasterDialog> {
       if (mounted) {
         setState(() {
           conflict = e.code == 'PT409' || e.code == '40001';
-          error = conflict
+          error = e.code == 'PREVIEW'
+              ? e.message
+              : conflict
               ? MasterStrings.conflict
               : MasterStrings.serverValidation[e.message] ??
                     MasterStrings.failure;

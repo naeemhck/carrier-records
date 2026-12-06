@@ -1,4 +1,5 @@
 import 'package:carrier_records/app/bilingual.dart';
+import 'package:carrier_records/app/task_design.dart';
 import 'package:carrier_records/features/masters/master_repository.dart';
 import 'package:carrier_records/features/trips/trip_draft.dart';
 import 'package:carrier_records/features/trips/trip_repository.dart';
@@ -87,12 +88,79 @@ class FakeMasters implements MasterRepository {
   ) => throw UnimplementedError();
 }
 
+class _OfficeMasters extends FakeMasters {
+  @override
+  Future<List<MasterRecord>> list(
+    MasterKind kind, {
+    String search = '',
+    int offset = 0,
+    bool archived = false,
+  }) async => [
+    MasterRecord({'id': 'khi', 'code': 'KHI', 'name': 'Karachi'}),
+    MasterRecord({'id': 'lhe', 'code': 'LHE', 'name': 'Lahore'}),
+  ];
+}
+
 TripDraft emptyDraft() => TripDraft()
   ..vehicle = 'vehicle'
   ..origin = 'origin'
   ..destination = 'destination'
   ..kind = 'EMPTY';
 void main() {
+  testWidgets(
+    'New trip advances on the first Next after one destination picker tap',
+    (tester) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        TaskPresentation(
+          child: MaterialApp(
+            home: TripEditor(
+              repository: FakeTrips(),
+              masters: _OfficeMasters(),
+              offices: const [
+                {'id': 'khi', 'name': 'Karachi'},
+              ],
+              draft: TripDraft(),
+            ),
+          ),
+        ),
+      );
+      Future<void> tap(Finder target) async {
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      final next = find.widgetWithText(BigActionButton, 'Next');
+      final picker = find.byType(AlertDialog);
+      Future<void> pickOffice(String name) async {
+        await tap(find.widgetWithText(ChoiceCard, 'Destination office'));
+        expect(picker, findsOneWidget);
+        await tap(find.descendant(of: picker, matching: find.text(name)));
+        expect(picker, findsNothing);
+      }
+
+      await pickOffice('Lahore');
+      expect(find.text('Lahore'), findsOneWidget);
+      await tap(next);
+      expect(find.text('Step 2 of 5'), findsOneWidget);
+      expect(
+        find.text('Choose two different offices for the trip.'),
+        findsNothing,
+      );
+
+      await tap(find.widgetWithText(TextButton, 'Back'));
+      await pickOffice('Karachi');
+      await tap(next);
+      expect(find.text('Step 1 of 5'), findsOneWidget);
+      expect(
+        find.text('Choose two different offices for the trip.'),
+        findsOneWidget,
+      );
+    },
+  );
   testWidgets('scope change hides an already opened draft editor', (
     tester,
   ) async {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:carrier_records/app/bilingual.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
@@ -45,11 +47,14 @@ class NativeOutputDestination implements OutputDestination {
   }
 
   @override
-  Future<bool> print(Uint8List bytes, String name) => Printing.layoutPdf(
-    onLayout: (_) => bytes,
-    name: name,
-    dynamicLayout: false,
-  );
+  Future<bool> print(Uint8List bytes, String name) {
+    final job = Printing.layoutPdf(
+      onLayout: (_) => bytes,
+      name: name,
+      dynamicLayout: false,
+    );
+    return kIsWeb ? job.timeout(const Duration(seconds: 15)) : job;
+  }
 }
 
 class OutputFileActions extends StatefulWidget {
@@ -96,9 +101,19 @@ class _OutputFileActionsState extends State<OutputFileActions> {
       final name =
           '${identity.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_')}$languageSuffix.$format';
       final destination = widget.destination ?? NativeOutputDestination();
-      final done = operation == 'print'
-          ? await destination.print(bytes, name)
-          : await destination.save(bytes, format, name);
+      final bool done;
+      if (operation == 'print') {
+        try {
+          done = await destination.print(bytes, name);
+        } on TimeoutException {
+          if (mounted) {
+            setState(() => status = L10n.printUnconfirmedDownloadPdf);
+          }
+          return;
+        }
+      } else {
+        done = await destination.save(bytes, format, name);
+      }
       if (mounted) {
         // Statuses use the existing catalogue entries directly — the
         // same strings previously resolved through ownedMessage
@@ -107,6 +122,8 @@ class _OutputFileActionsState extends State<OutputFileActions> {
           () => status = done
               ? operation == 'print'
                     ? L10n.printJobSubmittedCheckPrinterStatus
+                    : payload['issued'] != true
+                    ? _previewExported
                     : defaultTargetPlatform == TargetPlatform.android
                     ? L10n.shareCompleted
                     : L10n.fileSaved
@@ -150,3 +167,9 @@ class _OutputFileActionsState extends State<OutputFileActions> {
     ],
   );
 }
+
+const _previewExported = Bilingual(
+  'output.previewExported',
+  'Preview exported. To issue a numbered invoice or receipt, open Documents and choose Create document.',
+  'پیش منظر برآمد ہو گیا۔ نمبر والا بل یا رسید جاری کرنے کے لیے دستاویزات کھولیں اور دستاویز بنائیں منتخب کریں۔',
+);

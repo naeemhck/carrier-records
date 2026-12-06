@@ -87,6 +87,18 @@ class TripDraft {
       parentNumber,
       ownerName;
   String planned = '', kind = 'LOADED', notes = '', reason = '';
+  String? get plannedDate {
+    final input = planned
+        .replaceAll(RegExp(r'[\u061c\u200e\u200f\u2066-\u2069]'), '')
+        .replaceAll(RegExp(r'[\u2010-\u2014\u2212]'), '-')
+        .replaceAllMapped(RegExp(r'[\u0660-\u0669\u06f0-\u06f9]'), (match) {
+          final digit = match[0]!.codeUnitAt(0);
+          return (digit - (digit >= 0x06f0 ? 0x06f0 : 0x0660)).toString();
+        })
+        .trim();
+    return input.isEmpty ? null : BusinessDate.parse(input).toString();
+  }
+
   String? suggestedFare;
   final stops = <DraftStop>[];
   final consignments = <DraftConsignment>[];
@@ -185,7 +197,7 @@ class TripDraft {
         origin == destination) {
       throw const FormatException(TripStrings.requiredJourney);
     }
-    if (planned.isNotEmpty) BusinessDate.parse(planned);
+    plannedDate;
     if (version > 0 && reason.trim().isEmpty) {
       throw const FormatException(TripStrings.reasonRequired);
     }
@@ -215,7 +227,7 @@ class TripDraft {
       'origin_office_id': origin,
       'destination_office_id': destination,
       'route_id': route,
-      'planned_dispatch_date': planned.isEmpty ? null : planned,
+      'planned_dispatch_date': plannedDate,
       'load_kind': kind,
       'notes': notes,
       'return_of_trip_id': parent,

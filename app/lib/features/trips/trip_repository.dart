@@ -125,7 +125,7 @@ class SupabaseTripRepository implements TripRepository {
         'vehicle_id': d.vehicle,
         'origin_office_id': d.origin,
         'destination_office_id': d.destination,
-        'planned_dispatch_date': d.planned.isEmpty ? null : d.planned,
+        'planned_dispatch_date': d.plannedDate,
         'return_of_trip_id': d.parent,
       });
   @override

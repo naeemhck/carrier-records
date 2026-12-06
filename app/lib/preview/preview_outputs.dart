@@ -115,6 +115,24 @@ class PreviewOutputs {
   static String money(int paisa) =>
       '${paisa ~/ 100}.${(paisa % 100).toString().padLeft(2, '0')}';
 
+  static String balance(String? party, Map filters, {required bool owner}) {
+    final office = filters['office_id'];
+    final asOf = filters['to'] as String? ?? '9999-12-31';
+    var total = 0;
+    for (final row in fixtures) {
+      if ((party == null || party == (owner ? row.owner : row.customer)) &&
+          row.day.compareTo(asOf) <= 0 &&
+          (office == null || office == row.from || office == row.to) &&
+          (filters['vehicle_id'] == null ||
+              row.vehicle == filters['vehicle_id']) &&
+          (filters['owner_id'] == null || row.owner == filters['owner_id']) &&
+          (filters['trip_id'] == null || row.trip == filters['trip_id'])) {
+        total += owner ? row.fare - row.fare ~/ 10 : row.fare - row.paid;
+      }
+    }
+    return money(total);
+  }
+
   static Iterable<({String trip, String number, String plate, int paid})>
   _heldMoneyRows(Map filters, {String? holder}) {
     final asOf = filters['to'] as String? ?? '9999-12-31';
@@ -268,7 +286,7 @@ class PreviewOutputs {
               'receipts': f.paid,
               'customer_outstanding': f.fare - f.paid,
               'vehicle_cost': f.cost,
-              'operating_profit': f.fare - f.cost,
+              'operating_profit': f.fare - f.fare ~/ 10 - f.cost,
               'owner_earnings': f.fare * 9 ~/ 10,
               'owner_cost': f.cost,
               'owner_profit': f.fare * 9 ~/ 10 - f.cost,
@@ -330,7 +348,11 @@ class PreviewOutputs {
           'company_name': 'Karvaan Demo Transport',
           'issuer_name': 'Demo Administrator',
           'document_number': 'Not issued — preview',
-          'document_date': '2026-11-29',
+          'document_date': DateTime.now()
+              .toUtc()
+              .add(const Duration(hours: 5))
+              .toIso8601String()
+              .substring(0, 10),
         },
         for (final key in ['invoice_total', 'receipt_amount'])
           if (totals.containsKey(key)) key: money(totals[key]!),

@@ -3,6 +3,7 @@ import 'bilingual_finders.dart';
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:carrier_records/features/reports/bilingual_output.dart';
 import 'package:carrier_records/features/reports/document_repository.dart';
 import 'package:carrier_records/features/reports/output_export_service.dart';
 import 'package:carrier_records/features/reports/output_file_actions.dart';
@@ -36,13 +37,15 @@ class Commands implements ExportCommands, DocumentCommands {
 }
 
 class Destination implements OutputDestination {
+  Destination({this.expectedFormat = 'xlsx'});
+  final String expectedFormat;
   int calls = 0;
   final completion = Completer<bool>();
   @override
   Future<bool> save(Uint8List bytes, String format, String name) {
     calls++;
     expect(bytes, isNotEmpty);
-    expect(format, 'xlsx');
+    expect(format, expectedFormat);
     return completion.future;
   }
 
@@ -51,7 +54,58 @@ class Destination implements OutputDestination {
       throw UnimplementedError();
 }
 
+class UnresponsivePrintDestination extends Destination {
+  final printing = Completer<bool>();
+  bool started = false;
+
+  @override
+  Future<bool> print(Uint8List bytes, String name) {
+    expect(String.fromCharCodes(bytes.take(4)), '%PDF');
+    started = true;
+    return printing.future;
+  }
+}
+
+class SamplePdfService extends OutputExportService {
+  SamplePdfService(Commands commands) : super(commands, commands);
+
+  @override
+  Future<Uint8List> generate(
+    Map<String, dynamic> payload,
+    String format, {
+    InvoiceLanguage language = InvoiceLanguage.bilingual,
+  }) async => Uint8List.fromList(utf8.encode('%PDF'));
+}
+
 void main() {
+  testWidgets('Saving a preview PDF identifies export as separate from issue', (
+    tester,
+  ) async {
+    final commands = Commands();
+    final destination = Destination(expectedFormat: 'pdf');
+    destination.completion.complete(true);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: OutputFileActions(
+            service: SamplePdfService(commands),
+            destination: destination,
+            load: () async => exportFixture(),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Save / share PDF'));
+    await tester.pumpAndSettle();
+    expect(destination.calls, 1);
+    expect(
+      find.text(
+        'Preview exported. To issue a numbered invoice or receipt, open Documents and choose Create document.',
+      ),
+      findsOneWidget,
+    );
+  });
+
   test(
     'Issued exports re-read authority and reject changed snapshots or digests',
     () async {
@@ -106,6 +160,34 @@ void main() {
     );
   });
 
+  testWidgets('A print timeout restores the download controls', (tester) async {
+    final commands = Commands(), destination = UnresponsivePrintDestination();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: OutputFileActions(
+            service: SamplePdfService(commands),
+            destination: destination,
+            load: () async => exportFixture(),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Print'));
+    await tester.pump();
+    expect(destination.started, isTrue);
+    destination.printing.completeError(TimeoutException('Print dialog'));
+    await tester.pumpAndSettle();
+    expect(
+      englishTextContaining('Download the PDF to print it'),
+      findsOneWidget,
+    );
+    final download = tester.widget<OutlinedButton>(
+      find.widgetWithText(OutlinedButton, 'Save / share PDF'),
+    );
+    expect(download.onPressed, isNotNull);
+  });
+
   for (final confirmed in [true, false]) {
     testWidgets('File success waits for destination confirmation: $confirmed', (
       tester,
@@ -147,9 +229,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.text(
-          defaultTargetPlatform == TargetPlatform.android
-              ? 'Share completed.'
-              : 'File saved.',
+          'Preview exported. To issue a numbered invoice or receipt, open Documents and choose Create document.',
         ),
         confirmed ? findsOneWidget : findsNothing,
       );

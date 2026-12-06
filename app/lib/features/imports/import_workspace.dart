@@ -228,59 +228,117 @@ class _ImportWorkspaceState extends State<ImportWorkspace> {
   }
 
   Future<void> confirm() async {
-    final accepted = await showDialog<bool>(
+    final reviewedCommand = command!;
+    final reviewToken = preview!['review_token'];
+    final confirmOverlap = overlaps;
+    var submitting = false;
+    Bilingual? commitError;
+    final committed = await showDialog<Map<String, dynamic>>(
       animationStyle: AnimationStyle.noAnimation,
       context: context,
-      builder: (_) => AlertDialog(
-        scrollable: true,
-        title: const BilingualText(L10n.confirmReviewedImport),
-        content: BilingualText(
-          L10n.createNewRowsTogetherTripsAndExpensesRemainDrafts.withValues([
-            command!['rows'].length,
-          ]),
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (_, updateDialog) => PopScope(
+          canPop: !submitting,
+          child: AlertDialog(
+            scrollable: true,
+            title: const BilingualText(L10n.confirmReviewedImport),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 12,
+              children: [
+                BilingualText(
+                  L10n.createNewRowsTogetherTripsAndExpensesRemainDrafts
+                      .withValues([reviewedCommand['rows'].length]),
+                ),
+                if (submitting) const LinearProgressIndicator(),
+                if (commitError != null)
+                  BilingualText(
+                    commitError!,
+                    style: TextStyle(
+                      color: Theme.of(dialogContext).colorScheme.error,
+                    ),
+                  ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: submitting
+                    ? null
+                    : () => Navigator.pop(dialogContext),
+                child: const BilingualCaption(L10n.cancel),
+              ),
+              FilledButton(
+                onPressed: submitting
+                    ? null
+                    : () async {
+                        if (submitting) return;
+                        updateDialog(() {
+                          submitting = true;
+                          commitError = null;
+                        });
+                        try {
+                          final response = await widget.client.rpc(
+                            'commit_import',
+                            params: {
+                              'command': reviewedCommand,
+                              'review_token': reviewToken,
+                              'confirm_overlap': confirmOverlap,
+                            },
+                          ) as Map;
+                          if (response['committed'] != true) {
+                            throw const FormatException(
+                              'Import commit was not acknowledged.',
+                            );
+                          }
+                          if (dialogContext.mounted) {
+                            Navigator.pop(
+                              dialogContext,
+                              Map<String, dynamic>.from(response),
+                            );
+                          }
+                        } catch (e) {
+                          if (!dialogContext.mounted) return;
+                          updateDialog(() {
+                            submitting = false;
+                            commitError = _importCommitError(e);
+                          });
+                        }
+                      },
+                child: const BilingualCaption(L10n.confirmImport),
+              ),
+            ],
+          ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const BilingualCaption(L10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const BilingualCaption(L10n.confirmImport),
-          ),
-        ],
       ),
     );
-    if (accepted != true || !mounted) {
-      return;
-    }
-    setState(() => busy = true);
-    try {
-      final r = await widget.client.rpc(
-        'commit_import',
-        params: {
-          'command': command,
-          'review_token': preview!['review_token'],
-          'confirm_overlap': overlaps,
-        },
-      ) as Map;
-      if (mounted) {
-        setState(() => result = Map<String, dynamic>.from(r));
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(
-          () => error = e is PostgrestException && e.code == 'PT409'
-              ? 'Import not committed. Records or access changed; validate and review again. A network retry uses this same batch.'
-              : 'Import not confirmed. Retry this batch online; do not start a duplicate import.',
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() => busy = false);
-      }
-    }
+    if (committed == null || !mounted) return;
+    setState(() {
+      result = committed;
+      error = null;
+      draftOffset = 0;
+    });
+    await load();
   }
+
+  Bilingual _importCommitError(Object error) => switch (error) {
+    PostgrestException(code: 'PT409') => const Bilingual(
+      'imports.commit.revalidate',
+      'Records or access changed. Close this dialog, then validate and review the same batch again.',
+      'ریکارڈ یا رسائی بدل گئی۔ یہ پیغام بند کریں، پھر اسی بیچ کی دوبارہ جانچ اور جائزہ لیں۔',
+    ),
+    PostgrestException(code: '42501' || '403') => const Bilingual(
+      'imports.commit.access',
+      'Import was refused. Check your office access before retrying this batch.',
+      'درآمد مسترد ہوئی۔ اسی بیچ کی دوبارہ کوشش سے پہلے اپنے دفتر کی رسائی چیک کریں۔',
+    ),
+    _ => const Bilingual(
+      'imports.commit.unconfirmed',
+      'Import could not be confirmed. Check your connection and retry this same batch.',
+      'درآمد کی تصدیق نہیں ہوئی۔ کنکشن چیک کریں اور اسی بیچ کی دوبارہ کوشش کریں۔',
+    ),
+  };
 
   Future<void> expense(Map<String, dynamic> d) async {
     final base = ExpenseRepository(widget.client);
