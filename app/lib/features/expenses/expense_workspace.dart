@@ -1046,7 +1046,7 @@ class _ExpenseEntryState extends State<ExpenseEntry> {
             .substring(0, 10),
       );
   MasterRecord? vehicle, category, payer, bearer;
-  Map<String, dynamic>? trip;
+  Map<String, dynamic>? trip, pendingTrip;
   String? office, owner;
   ExpenseFunding funding = ExpenseFunding.personal;
   bool agreed = false, busy = false, conflict = false;
@@ -1132,7 +1132,8 @@ class _ExpenseEntryState extends State<ExpenseEntry> {
       if (field == 'vehicle') {
         vehicle = r;
         owner = r.data['current_owner_id'] as String?;
-        trip = null;
+        trip = pendingTrip = null;
+        error = null;
         clearClaims();
       }
       if (field == 'category') category = r;
@@ -1232,24 +1233,34 @@ class _ExpenseEntryState extends State<ExpenseEntry> {
           widget.guard(_TripPicker(repo: widget.trips, vehicle: vehicle!.id)),
     );
     if (selected == null || !mounted) return;
-    setState(() => busy = true);
+    await loadSelectedTrip(selected);
+  }
+
+  Future<void> loadSelectedTrip(Map<String, dynamic> selected) async {
+    setState(() {
+      pendingTrip = selected;
+      reviewed = null;
+      error = null;
+      busy = true;
+    });
     try {
-      final detail = await widget.trips.detail(selected['id'] as String);
-      final ledger = await widget.finance.trip(
-        RecordId(selected['id'] as String),
-      );
+      final id = RecordId(selected['id'] as String);
+      final detail = await widget.trips.detail(id.value);
+      final tripOwner = detail['owner_id'] as String?;
+      final ledger = await widget.finance.trip(id);
+      final loadedClaims = (ledger['claims'] as List)
+          .map((c) => Map<String, dynamic>.from(c as Map))
+          .toList();
       if (mounted) {
         setState(() {
           trip = detail;
-          owner = detail['owner_id'] as String;
+          pendingTrip = null;
+          owner = tripOwner;
           clearClaims();
-          claims = (ledger['claims'] as List)
-              .map((c) => Map<String, dynamic>.from(c as Map))
-              .toList();
+          claims = loadedClaims;
           for (final c in claims) {
             inputs[c['line_id'] as String] = TextEditingController();
           }
-          reviewed = null;
         });
       }
     } catch (e) {
@@ -1509,6 +1520,7 @@ class _ExpenseEntryState extends State<ExpenseEntry> {
 
   @override
   Widget build(BuildContext context) {
+    final selectedTrip = pendingTrip ?? trip;
     final taskView = TaskPresentation.of(context);
     final receipt = posted == null
         ? const <Widget>[]
@@ -1672,18 +1684,27 @@ class _ExpenseEntryState extends State<ExpenseEntry> {
             OutlinedButton(
               onPressed: locked || vehicle == null ? null : chooseTrip,
               child: BilingualCaption(
-                (trip == null
+                selectedTrip == null
                     ? L10n.optionalTrip
-                    : L10n.trip3c1efc.withValues([trip!['trip_number']])),
+                    : L10n.trip3c1efc.withValues([selectedTrip['trip_number']]),
               ),
             ),
-            if (trip != null)
+            if (pendingTrip != null)
+              if (busy)
+                const LinearProgressIndicator()
+              else
+                TextButton(
+                  onPressed: () => loadSelectedTrip(pendingTrip!),
+                  child: const BilingualCaption(L10n.reload),
+                ),
+            if (selectedTrip != null)
               TextButton(
                 onPressed: locked
                     ? null
                     : () => setState(() {
-                        trip = null;
+                        trip = pendingTrip = null;
                         reviewed = null;
+                        error = null;
                         owner = vehicle!.data['current_owner_id'] as String?;
                         clearClaims();
                       }),
@@ -1740,7 +1761,9 @@ class _ExpenseEntryState extends State<ExpenseEntry> {
         ),
       if (reviewed == null)
         FilledButton(
-          onPressed: locked || fundingGuidance != null ? null : review,
+          onPressed: locked || pendingTrip != null || fundingGuidance != null
+              ? null
+              : review,
           child: const BilingualCaption(L10n.reviewExpense),
         )
       else ...[
@@ -1864,14 +1887,18 @@ class _ExpenseEntryState extends State<ExpenseEntry> {
                   onPressed:
                       (busy ||
                           (_taskStep == 0 && category == null) ||
-                          (_taskStep == 1 && vehicle == null))
+                          (_taskStep == 1 &&
+                              (vehicle == null || pendingTrip != null)))
                       ? null
                       : _nextExpenseStep,
                 ),
               if (_taskStep == 3)
                 BigActionButton(
                   label: TaskCopy.check,
-                  onPressed: locked || fundingGuidance != null ? null : review,
+                  onPressed:
+                      locked || pendingTrip != null || fundingGuidance != null
+                      ? null
+                      : review,
                 ),
               if (_taskStep == 4) ...confirmation,
             ],

@@ -4,6 +4,8 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:carrier_records/app/task_design.dart';
+import 'package:carrier_records/core/domain/record_context.dart';
+import 'package:carrier_records/features/trips/trip_repository.dart';
 import 'package:carrier_records/features/expenses/expense_workspace.dart';
 import 'package:carrier_records/features/expenses/expense_repository.dart';
 import 'package:carrier_records/features/masters/master_repository.dart';
@@ -97,7 +99,97 @@ class _ReceiptExpenses extends ExpensesFake {
       Uint8List.fromList('%PDF-1.7'.codeUnits);
 }
 
+class _OptionalExpenseTrips extends FakeTrips {
+  static const trip = {
+    'id': '10000000-0000-4000-8000-000000000001',
+    'trip_number': 'TRP-000001',
+    'state': 'DISPATCHED',
+    'owner_id': 'owner',
+    'owner_snapshot': {'display_name': 'Owner'},
+  };
+
+  @override
+  Future<TripPage> list({
+    String search = '',
+    int offset = 0,
+    String? office,
+    String? vehicle,
+    String? state,
+    String? from,
+    String? to,
+  }) async => TripPage('ASSIGNED_OFFICES', vehicle == 'vehicle' ? [trip] : []);
+
+  @override
+  Future<Map<String, dynamic>> detail(String id) async => trip;
+}
+
+class _OptionalExpenseFinance extends PaymentsFake {
+  final firstLoad = Completer<Map<String, dynamic>>();
+  int loads = 0;
+
+  @override
+  Future<Map<String, dynamic>> trip(RecordId id) {
+    expect(id.value, '10000000-0000-4000-8000-000000000001');
+    return ++loads == 1 ? firstLoad.future : super.trip(id);
+  }
+}
+
 void main() {
+  testWidgets('Add expense displays the picked trip while its balances load', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final finance = _OptionalExpenseFinance();
+    await tester.pumpWidget(
+      TaskPresentation(
+        child: MaterialApp(
+          home: ExpenseEntry(
+            expenses: ExpensesFake(),
+            finance: finance,
+            trips: _OptionalExpenseTrips(),
+            masters: ExpenseMasters(),
+            offices: const [
+              {'id': 'khi', 'name': 'Karachi'},
+            ],
+            guard: (child) => child,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final next = find.widgetWithText(BigActionButton, 'Next');
+    Future<void> tap(Finder target) async {
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Diesel'));
+    await tap(next);
+    await tap(find.text('Vehicle'));
+    await tap(find.widgetWithText(OutlinedButton, 'Optional trip'));
+    final picker = find.byType(AlertDialog);
+    await tester.tap(
+      find.descendant(of: picker, matching: find.text('TRP-000001')),
+    );
+    await tester.pump();
+    await tester.pump();
+    final picked = find.widgetWithText(OutlinedButton, 'Trip TRP-000001');
+    expect(picker, findsNothing);
+    expect(picked, findsOneWidget);
+    expect(tester.widget<BigActionButton>(next).onPressed, isNull);
+
+    finance.firstLoad.completeError(StateError('Trip balances unavailable'));
+    await tester.pumpAndSettle();
+    expect(picked, findsOneWidget);
+    expect(tester.widget<BigActionButton>(next).onPressed, isNull);
+    await tap(find.widgetWithText(TextButton, 'Reload'));
+    expect(picked, findsOneWidget);
+    await tap(next);
+    expect(find.text('Step 3 of 5'), findsOneWidget);
+  });
   testWidgets(
     'Closing a private expense receipt keeps the expense detail open',
     (tester) async {

@@ -551,3 +551,4 @@ The in-app browser stalled on direct printing. A 15-second fallback on web resto
 
 2026-12-06 — Organization-ready widget regressions cover import confirmation in the nested navigator, staff document setup and numbered issuance, immediate trip office validation, expense funding guidance, trip header totals during refresh, and closing a private receipt from expense details. Signed-in QA verification and deployment remain with the owner.
 2026-12-06 — The Give money and Take money widget tests exercise an incorrect total at Check and confirm. Both failed on the evening build source and passed with the new English and Urdu guidance, including customer credit for Take money.
+2026-12-07 — A real Add expense picker tap now displays the trip while its details and balances load and preserves that selection on a failed load. The widget regression failed before and passed with Reload and the Next guard in place. Both focused trip and expense suites passed (10 tests).
