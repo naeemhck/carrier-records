@@ -455,3 +455,4 @@ Typography final audit clarification2026-10-19: runtime-backed audit could not s
 2026-11-30 — The owner requested publication on the date-named GitHub branch. Local build files, sample exports and test artifacts are ignored by Git. The report cleanup preserves the export and issuance controls.
 
 2026-12-06 — Numbered issuance remains available to authorized staff and administrators after company setup and with a valid issuer display name. The Documents entry now opens the invoice flow, with setup guidance when the backend requires it. Import confirmation and private receipt viewing use the dialog navigator. The real expense import and administrator checks remain for the signed-in walkthrough.
+2026-12-06 — The staff invoice widget test now follows an issued number back into the Issued documents register. Vehicle monthly and Customer statement are exportable reports. Staff reach numbered invoices and receipts from Documents > Create document.

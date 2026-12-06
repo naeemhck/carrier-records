@@ -1,5 +1,6 @@
 import 'package:carrier_records/app/bilingual.dart';
 import 'package:carrier_records/app/karvaan_design.dart';
+import 'package:carrier_records/app/task_design.dart';
 
 import 'dart:async';
 
@@ -48,6 +49,31 @@ class DocumentFake implements DocumentCommands {
     Map<String, dynamic> filters,
     int offset,
   ) async => {'rows': [], 'has_more': false};
+}
+
+class _IssuingRegister extends DocumentFake {
+  final _rows = <Map<String, dynamic>>[];
+
+  @override
+  Future<Map<String, dynamic>> issue(
+    String request,
+    Map<String, dynamic> payload,
+  ) async {
+    final doc = await super.issue(request, payload);
+    _rows.add({
+      'id': doc['id'],
+      'permanent_number': doc['permanent_number'],
+      'recipient': 'Ahmed Motors',
+      'issued_at': '2026-12-05T12:00:00Z',
+    });
+    return doc;
+  }
+
+  @override
+  Future<Map<String, dynamic>> list(
+    Map<String, dynamic> filters,
+    int offset,
+  ) async => {'rows': List.of(_rows), 'has_more': false};
 }
 
 /// Two issued documents, newest first in service order (reports pass).
@@ -110,60 +136,95 @@ class SearchDocumentFake extends DocumentFake {
 }
 
 void main() {
-  testWidgets(
-    'Staff invoice explains setup and reaches numbered issuance after preview',
-    (tester) async {
-      final output = _DocumentSetupOutput();
-      final documents = DocumentFake();
-      await tester.pumpWidget(
-        MaterialApp(
-          home: OutputWorkspace(
-            commands: output,
-            masters: FakeMasters(),
-            trips: FakeTrips(),
-            offices: const [],
-            documents: documents,
-            administrator: false,
-            initialCommand: const {
-              'report_kind': 'CUSTOMER_INVOICE',
-              'recipient_kind': 'CUSTOMER',
-              'recipient_id': 'customer',
-              'recipient_name': 'Ahmed Motors',
-              'filters': {'trip_id': 'trip'},
+  testWidgets('Staff invoice appears in Issued documents after confirmation', (
+    tester,
+  ) async {
+    final output = _DocumentSetupOutput();
+    final documents = _IssuingRegister();
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      TaskPresentation(
+        child: MaterialApp(
+          navigatorKey: navigator,
+          home: DocumentWorkspace(
+            commands: documents,
+            guard: (child) => child,
+            onSupersede: (_, _) {},
+            onConfigure: () async {
+              await navigator.currentState!.push(
+                MaterialPageRoute<void>(
+                  builder: (_) => OutputWorkspace(
+                    commands: output,
+                    masters: FakeMasters(),
+                    trips: FakeTrips(),
+                    offices: const [
+                      {'id': 'khi', 'name': 'Karachi'},
+                    ],
+                    documents: documents,
+                    administrator: false,
+                    initialCommand: const {
+                      'report_kind': 'CUSTOMER_INVOICE',
+                      'recipient_kind': 'CUSTOMER',
+                      'recipient_id': 'customer',
+                      'recipient_name': 'Ahmed Motors',
+                      'filters': {'trip_id': 'trip'},
+                    },
+                  ),
+                ),
+              );
             },
           ),
         ),
-      );
-      await tester.pumpAndSettle();
-      final preview = find.widgetWithText(FilledButton, 'Preview');
-      await tester.tap(preview);
-      await tester.pumpAndSettle();
-      expect(
-        find.textContaining('Ask an administrator to save Company details'),
-        findsOneWidget,
-      );
-      expect(find.widgetWithText(FilledButton, 'Issue document'), findsNothing);
-      output.setupComplete = true;
-      await tester.tap(preview);
-      await tester.pumpAndSettle();
-      final issue = find.widgetWithText(FilledButton, 'Issue document');
-      await tester.ensureVisible(issue);
-      await tester.tap(issue);
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Confirm issuance'));
-      await tester.pump();
-      expect(documents.bodies.single['report_kind'], 'CUSTOMER_INVOICE');
-      expect(documents.bodies.single['recipient_id'], 'customer');
-      final snapshot = await output.prepare(output.preparations.first);
-      documents.pending.complete({
-        'id': 'invoice',
-        'permanent_number': 'INV-2026-000001',
-        'snapshot': snapshot,
-      });
-      await tester.pumpAndSettle();
-      expect(find.text('INV-2026-000001'), findsOneWidget);
-    },
-  );
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text(L10n.noIssuedDocumentsInYourCurrentScope.en),
+      findsOneWidget,
+    );
+    await tester.tap(find.widgetWithText(BigActionButton, 'Create document'));
+    await tester.pumpAndSettle();
+    final preview = find.widgetWithText(FilledButton, 'Preview');
+    await tester.tap(preview);
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Ask an administrator to save Company details'),
+      findsOneWidget,
+    );
+    expect(find.widgetWithText(FilledButton, 'Issue document'), findsNothing);
+    output.setupComplete = true;
+    await tester.tap(preview);
+    await tester.pumpAndSettle();
+    final issue = find.widgetWithText(FilledButton, 'Issue document');
+    await tester.ensureVisible(issue);
+    await tester.tap(issue);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Confirm issuance'));
+    await tester.pump();
+    expect(documents.bodies.single['report_kind'], 'CUSTOMER_INVOICE');
+    expect(documents.bodies.single['recipient_id'], 'customer');
+    final snapshot = await output.prepare(output.preparations.first);
+    documents.pending.complete({
+      'id': 'invoice',
+      'permanent_number': 'INV-2026-000001',
+      'snapshot': snapshot,
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('INV-2026-000001'), findsOneWidget);
+    navigator.currentState!.pop();
+    await tester.pumpAndSettle();
+    navigator.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(find.byType(DocumentWorkspace), findsOneWidget);
+    expect(
+      find.widgetWithText(ChoiceCard, 'INV-2026-000001 · Ahmed Motors'),
+      findsOneWidget,
+    );
+    expect(
+      find.text(L10n.noIssuedDocumentsInYourCurrentScope.en),
+      findsNothing,
+    );
+  });
   testWidgets('document list keeps configuration reachable at320px and200%', (
     tester,
   ) async {

@@ -24,7 +24,7 @@ Open Excel imports / درآمد and download the current template from the appli
 
 Only customer invoices and payment receipts for an external recipient can be issued. Staff and administrators can issue them when they have server-authorized access to the records and an eligible recording office. Both preview and issuance require an administrator to have saved Company setup, a nonblank company name, and a nonblank display name for the signed-in issuer. When setup is incomplete, staff should ask an administrator to save Company details and check their display name, then preview again. Administrators can open Company directly from the setup message.
 
-Reports and internal receipt previews offer export and print. **Save / share PDF**, **Save / share Excel** and **Print** use the preview without filing a numbered document.
+Vehicle monthly, Customer statement, the other reports and internal receipt previews offer export and print. **Save / share PDF**, **Save / share Excel** and **Print** use the preview without filing a numbered document. After confirming issuance, return to **Documents** to find the saved invoice or receipt by its number or recipient.
 
 **Create linked return / منسلک واپسی کا سفر بنائیں** appears in Trip details for a non-cancelled trip when you can record trips at its destination office. The return starts at that office and uses the same vehicle. An Arrived trip is eligible. Staff assigned only to Karachi can open the outbound Karachi-to-Islamabad trip, then ask the Islamabad office to create its linked return. Cancelled trips cannot be linked as the outbound trip.
 

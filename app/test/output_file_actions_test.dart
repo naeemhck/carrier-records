@@ -99,7 +99,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(destination.calls, 1);
     expect(
-      find.text('Preview exported. Issuing a document is a separate action.'),
+      find.text(
+        'Preview exported. To issue a numbered invoice or receipt, open Documents and choose Create document.',
+      ),
       findsOneWidget,
     );
   });
@@ -226,7 +228,9 @@ void main() {
       destination.completion.complete(confirmed);
       await tester.pumpAndSettle();
       expect(
-        find.text('Preview exported. Issuing a document is a separate action.'),
+        find.text(
+          'Preview exported. To issue a numbered invoice or receipt, open Documents and choose Create document.',
+        ),
         confirmed ? findsOneWidget : findsNothing,
       );
       if (!confirmed) {

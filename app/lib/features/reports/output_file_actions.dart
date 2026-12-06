@@ -170,6 +170,6 @@ class _OutputFileActionsState extends State<OutputFileActions> {
 
 const _previewExported = Bilingual(
   'output.previewExported',
-  'Preview exported. Issuing a document is a separate action.',
-  'پیش منظر برآمد ہو گیا۔ دستاویز جاری کرنا ایک الگ کارروائی ہے۔',
+  'Preview exported. To issue a numbered invoice or receipt, open Documents and choose Create document.',
+  'پیش منظر برآمد ہو گیا۔ نمبر والا بل یا رسید جاری کرنے کے لیے دستاویزات کھولیں اور دستاویز بنائیں منتخب کریں۔',
 );
