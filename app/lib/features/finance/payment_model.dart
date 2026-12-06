@@ -64,6 +64,13 @@ enum PaymentAction {
   bool get offset => this == application;
 }
 
+class PaymentTotalMismatch extends FormatException {
+  const PaymentTotalMismatch()
+    : super(
+        'Trip amounts and any customer credit must add up to the payment total.',
+      );
+}
+
 /// Exact review totals, deliberately independent of visual table columns.
 final class AllocationTotals {
   AllocationTotals(
@@ -88,9 +95,7 @@ final class AllocationTotals {
         (offset
             ? cash != BigInt.zero || credits != BigInt.zero
             : offsets != BigInt.zero)) {
-      throw const FormatException(
-        'Total must equal explicit allocations and credit remainder.',
-      );
+      throw const PaymentTotalMismatch();
     }
   }
 

@@ -427,6 +427,20 @@ abstract final class L10n {
   );
   static const creditMustBelongToThisCustomerAndTripAccessibility =
       "Credit must belong to this customer and trip.. زائد رقم اسی گاہک اور ٹرپ کی ہونی چاہیے۔";
+  static const tripAmountsAndCustomerCreditMustMatchPayment = Bilingual(
+    "ui.tripAmountsAndCustomerCreditMustMatchPayment",
+    "Trip amounts and any customer credit must add up to the payment total.",
+    "ہر ٹرپ کی رقم اور گاہک کے کھاتے میں بچنے والی رقم جمع کریں۔ مجموعہ ادائیگی کی کل رقم کے برابر ہونا چاہیے۔",
+  );
+  static const tripAmountsAndCustomerCreditMustMatchPaymentAccessibility =
+      "Trip amounts and any customer credit must add up to the payment total.. ہر ٹرپ کی رقم اور گاہک کے کھاتے میں بچنے والی رقم جمع کریں۔ مجموعہ ادائیگی کی کل رقم کے برابر ہونا چاہیے۔";
+  static const tripAmountsMustMatchPayment = Bilingual(
+    "ui.tripAmountsMustMatchPayment",
+    "The amounts for each trip must add up to the payment total.",
+    "ہر ٹرپ کی رقم جمع کریں۔ مجموعہ ادائیگی کی کل رقم کے برابر ہونا چاہیے۔",
+  );
+  static const tripAmountsMustMatchPaymentAccessibility =
+      "The amounts for each trip must add up to the payment total.. ہر ٹرپ کی رقم جمع کریں۔ مجموعہ ادائیگی کی کل رقم کے برابر ہونا چاہیے۔";
   static const noPayableHeldFundsPair = Bilingual(
     'ui.noPayableHeldFundsPair',
     'This trip has no matching amount to pay with money held by this payer.',
@@ -6895,5 +6909,7 @@ abstract final class L10n {
     enterYourUsernameAndPassword,
     noLinkedTrip,
     noPayableHeldFundsPair,
+    tripAmountsAndCustomerCreditMustMatchPayment,
+    tripAmountsMustMatchPayment,
   ];
 }

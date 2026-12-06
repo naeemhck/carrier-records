@@ -167,16 +167,21 @@ class _PaymentWorkspaceState extends State<PaymentWorkspace> {
     }
   }
 
-  String message(Object e) => e is FormatException
+  String get totalMismatch => action == PaymentAction.receipt
+      ? L10n.tripAmountsAndCustomerCreditMustMatchPayment.en
+      : L10n.tripAmountsMustMatchPayment.en;
+
+  String message(Object e) => e is PaymentTotalMismatch
+      ? totalMismatch
+      : e is FormatException
       ? e.message
       : e is PostgrestException
       ? (e.code == 'PREVIEW'
             ? e.message
             : e.code == 'PT409'
             ? 'Balances or permissions changed. Reload and review before confirming.'
-            : const {
-                    'ALLOCATION_MISMATCH':
-                        'Total must equal allocations and credit remainder.',
+            : {
+                    'ALLOCATION_MISMATCH': totalMismatch,
                     'INSUFFICIENT_SOURCE': 'Held funds are insufficient. Choose available funds or declare personal funding.',
                     'INSUFFICIENT_SOURCE_OR_CLAIM':
                         'Available source or claim is insufficient.',

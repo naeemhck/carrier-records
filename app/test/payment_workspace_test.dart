@@ -103,6 +103,67 @@ class MultipleClaimsPayments extends PaymentsFake {
 }
 
 void main() {
+  for (final (action, name, english, urdu) in [
+    (
+      PaymentAction.owner,
+      'Give money explains a payment total mismatch at Check and confirm',
+      'The amounts for each trip must add up to the payment total.',
+      'ہر ٹرپ کی رقم جمع کریں۔ مجموعہ ادائیگی کی کل رقم کے برابر ہونا چاہیے۔',
+    ),
+    (
+      PaymentAction.receipt,
+      'Take money includes customer credit in the payment total guidance',
+      'Trip amounts and any customer credit must add up to the payment total.',
+      'ہر ٹرپ کی رقم اور گاہک کے کھاتے میں بچنے والی رقم جمع کریں۔ مجموعہ ادائیگی کی کل رقم کے برابر ہونا چاہیے۔',
+    ),
+  ]) {
+    testWidgets(name, (tester) async {
+      tester.view.physicalSize = const Size(1400, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final finance = PaymentsFake();
+      await tester.pumpWidget(
+        TaskPresentation(
+          child: MaterialApp(
+            home: PaymentWorkspace(
+              finance: finance,
+              trips: PaymentTrips(),
+              masters: PaymentMasters(),
+              initialTrip: null,
+              offices: const [
+                {'id': 'khi', 'name': 'Karachi'},
+              ],
+              initialPayer: action == PaymentAction.owner
+                  ? 'broker'
+                  : 'customer',
+              initialPayee: action == PaymentAction.owner ? 'owner' : 'broker',
+              initialAction: action,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(BigActionButton, 'Next'));
+      await tester.pumpAndSettle();
+      for (final (label, value) in [
+        ('Total amount (PKR)', '500'),
+        ('Reason / reference', 'Owner payment'),
+      ]) {
+        final input = find.byWidgetPredicate(
+          (w) => w is TextField && hasEnglishLabel(w.decoration, label),
+        );
+        await tester.ensureVisible(input);
+        await tester.enterText(input, value);
+      }
+      final check = find.widgetWithText(BigActionButton, 'Check and confirm');
+      await tester.ensureVisible(check);
+      await tester.tap(check);
+      await tester.pumpAndSettle();
+      expect(find.text(english), findsOneWidget);
+      expect(find.text(urdu), findsOneWidget);
+      expect(finance.requests, isEmpty);
+    });
+  }
   testWidgets('Give money explains why the selected trip cannot be paid', (
     tester,
   ) async {

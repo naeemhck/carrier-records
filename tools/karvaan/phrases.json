@@ -8653,5 +8653,23 @@
     "origins": [
       "held-money-workspace"
     ]
+  },
+  {
+    "key": "tripAmountsAndCustomerCreditMustMatchPayment",
+    "semantic_key": "ui.tripAmountsAndCustomerCreditMustMatchPayment",
+    "en": "Trip amounts and any customer credit must add up to the payment total.",
+    "ur": "ہر ٹرپ کی رقم اور گاہک کے کھاتے میں بچنے والی رقم جمع کریں۔ مجموعہ ادائیگی کی کل رقم کے برابر ہونا چاہیے۔",
+    "origins": [
+      "error"
+    ]
+  },
+  {
+    "key": "tripAmountsMustMatchPayment",
+    "semantic_key": "ui.tripAmountsMustMatchPayment",
+    "en": "The amounts for each trip must add up to the payment total.",
+    "ur": "ہر ٹرپ کی رقم جمع کریں۔ مجموعہ ادائیگی کی کل رقم کے برابر ہونا چاہیے۔",
+    "origins": [
+      "error"
+    ]
   }
 ]
