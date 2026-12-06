@@ -1619,6 +1619,15 @@ class TripEditor extends StatefulWidget {
 
 class _TripEditorState extends State<TripEditor> {
   TripDraft get d => widget.draft;
+
+  @override
+  void initState() {
+    super.initState();
+    if (d.origin == null && widget.offices.length == 1) {
+      d.origin = widget.offices.single['id'] as String;
+    }
+  }
+
   int step = 0;
   void moveStep(int value) {
     if (busy) return;
